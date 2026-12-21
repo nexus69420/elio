@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Optional
+from typing import Any, Optional, Literal
 
 import redis
 from pydantic import BaseModel, Field
@@ -25,6 +25,12 @@ class LLMSettingsUpdate(BaseModel):
     openai_embed_model: Optional[str] = None
     anthropic_supervisor_model: Optional[str] = None
     anthropic_specialist_model: Optional[str] = None
+    openrouter_api_key: Optional[str] = None
+    openrouter_supervisor_model: Optional[str] = None
+    openrouter_specialist_model: Optional[str] = None
+    openrouter_free_only: Optional[bool] = None
+    embedding_provider: Optional[Literal["auto", "none", "ollama", "openai"]] = None
+    clear_openrouter_key: bool = False
     clear_openai_key: bool = False
     clear_anthropic_key: bool = False
 
@@ -55,6 +61,14 @@ PROVIDER_PRESETS: dict[str, Any] = {
         "specialist_models": ["claude-3-5-haiku-latest", "claude-3-5-sonnet-latest"],
         "embed_models": ["nomic-embed-text"],  # embeds still via Ollama locally
         "note": "Chat uses Anthropic; embeddings fall back to local Ollama.",
+    },
+    "openrouter": {
+        "label": "OpenRouter (free hosted models)",
+        "needs_api_key": True,
+        "supervisor_models": ["openrouter/free"],
+        "specialist_models": ["openrouter/free"],
+        "embed_models": [],
+        "note": "Connect your OpenRouter account or use an API key. The default free pool tries compatible general-purpose models. Free-only mode blocks paid routes. Local Ollama is optional.",
     },
     "stub": {
         "label": "Stub (offline demo)",
@@ -103,6 +117,11 @@ class RuntimeLLMConfig:
             "openai_api_key": settings.openai_api_key or "",
             "openai_base_url": settings.openai_base_url,
             "anthropic_api_key": settings.anthropic_api_key or "",
+            "openrouter_api_key": settings.openrouter_api_key or "",
+            "openrouter_supervisor_model": settings.openrouter_supervisor_model,
+            "openrouter_specialist_model": settings.openrouter_specialist_model,
+            "openrouter_free_only": settings.openrouter_free_only,
+            "embedding_provider": settings.embedding_provider,
             "supervisor_model": settings.supervisor_model,
             "specialist_model": settings.specialist_model,
             "embed_model": settings.embed_model,
@@ -133,6 +152,8 @@ class RuntimeLLMConfig:
         overlay = self._overlay()
         data = body.model_dump(exclude_unset=True)
 
+        if data.pop("clear_openrouter_key", False):
+            overlay["openrouter_api_key"] = ""
         if data.pop("clear_openai_key", False):
             overlay["openai_api_key"] = ""
         if data.pop("clear_anthropic_key", False):
@@ -141,7 +162,7 @@ class RuntimeLLMConfig:
         for key, value in data.items():
             if value is None:
                 continue
-            if key in {"openai_api_key", "anthropic_api_key"}:
+            if key in {"openai_api_key", "anthropic_api_key", "openrouter_api_key"}:
                 text = str(value).strip()
                 # Ignore masked / blank keep-current submissions
                 if not text or "…" in text or text.startswith("••") or text.startswith("***"):
@@ -157,6 +178,11 @@ class RuntimeLLMConfig:
                 continue
             overlay[key] = value
 
+        candidate = {**self._base(), **overlay}
+        if candidate["openrouter_free_only"]:
+            for field in ("openrouter_supervisor_model", "openrouter_specialist_model"):
+                if not is_free_model(candidate[field]):
+                    raise ValueError("Free-only mode requires openrouter/free or a model ending in :free")
         self.client.set(REDIS_KEY, json.dumps(overlay))
         return self.public_view()
 
@@ -165,6 +191,12 @@ class RuntimeLLMConfig:
         return {
             "llm_provider": cfg["llm_provider"],
             "ollama_host": cfg["ollama_host"],
+            "openrouter_api_key_set": bool(cfg.get("openrouter_api_key")),
+            "openrouter_supervisor_model": cfg["openrouter_supervisor_model"],
+            "openrouter_specialist_model": cfg["openrouter_specialist_model"],
+            "openrouter_free_only": cfg["openrouter_free_only"],
+            "embedding_provider": cfg["embedding_provider"],
+            "effective_embedding_provider": self.resolve_embedding_provider(),
             "openai_base_url": cfg["openai_base_url"],
             "openai_api_key_set": bool(cfg.get("openai_api_key")),
             "openai_api_key_masked": _mask(cfg.get("openai_api_key") or ""),
@@ -192,6 +224,8 @@ class RuntimeLLMConfig:
         provider = cfg["llm_provider"]
         if provider == "openai":
             return cfg["openai_supervisor_model"] if role == "supervisor" else cfg["openai_specialist_model"]
+        if provider == "openrouter":
+            return cfg["openrouter_supervisor_model"] if role == "supervisor" else cfg["openrouter_specialist_model"]
         if provider == "anthropic":
             return (
                 cfg["anthropic_supervisor_model"] if role == "supervisor" else cfg["anthropic_specialist_model"]
@@ -200,11 +234,26 @@ class RuntimeLLMConfig:
             return "stub"
         return cfg["supervisor_model"] if role == "supervisor" else cfg["specialist_model"]
 
+    def resolve_embedding_provider(self) -> str:
+        cfg = self.get()
+        if cfg["stub"]:
+            return "stub"
+        choice = cfg.get("embedding_provider", "auto")
+        if choice != "auto":
+            return choice
+        return {"openai": "openai", "openrouter": "none"}.get(cfg["llm_provider"], "ollama")
+
     def resolve_embed_model(self) -> str:
         cfg = self.get()
-        if cfg["llm_provider"] == "openai":
+        if self.resolve_embedding_provider() == "none":
+            return "disabled"
+        if self.resolve_embedding_provider() == "openai":
             return cfg["openai_embed_model"]
         return cfg["embed_model"]
+
+
+def is_free_model(model: str) -> bool:
+    return model == "openrouter/free" or model.endswith(":free")
 
 
 runtime_llm = RuntimeLLMConfig()

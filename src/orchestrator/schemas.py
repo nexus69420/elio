@@ -105,6 +105,9 @@ class ApprovalRequest(BaseModel):
 
 
 class TaskRecord(BaseModel):
+    execution_mode: Literal["auto", "chat", "work"] = "auto"
+    execution_path: str = ""
+    parent_task_id: str = ""
     id: str = Field(default_factory=lambda: new_id("task"))
     prompt: str
     title: str = ""
@@ -122,6 +125,8 @@ class TaskRecord(BaseModel):
 
 
 class TaskCreate(BaseModel):
+    execution_mode: Literal["auto", "chat", "work"] = "auto"
+    parent_task_id: str = ""
     prompt: str
     force_hitl: bool = True
     preset_id: Optional[str] = None

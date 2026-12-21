@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: orchestrator
+          POSTGRES_PASSWORD: orchestrator
+          POSTGRES_DB: orchestrator
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U orchestrator"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://orchestrator:orchestrator@127.0.0.1:5432/orchestrator
+      REDIS_URL: redis://127.0.0.1:6379/0
+      ORCHESTRATOR_STUB_LLM: "1"
+      ORCHESTRATOR_AUTO_APPROVE: "1"
+      OTEL_ENABLED: "0"
+      MCP_ENABLED: "0"
+      LANGSMITH_TRACING: "false"
+      DATA_DIR: /tmp/elio-ci
+      CHROMA_DIR: /tmp/elio-ci/chroma
+      WORKSPACE_DIR: /tmp/elio-ci/workspace
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Verify infrastructure is reachable
+        run: |
+          python - <<'PY'
+          import os
+          import redis
+          from sqlalchemy import create_engine, text
+          with create_engine(os.environ["DATABASE_URL"]).connect() as connection:
+              connection.execute(text("SELECT 1"))
+          assert redis.Redis.from_url(os.environ["REDIS_URL"]).ping()
+          PY
+      - run: python -m pytest -q -ra
+      - run: python -m evals.run_evals
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm run build

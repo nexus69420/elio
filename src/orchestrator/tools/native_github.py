@@ -20,10 +20,15 @@ NATIVE_PREFIX = "github_"
 def _creds() -> tuple[str, str]:
     from orchestrator.runtime_mcp import runtime_mcp
 
+    runtime = runtime_mcp.get()
+    if not runtime["enabled"] or not any(
+        (server.get("connector_id") or server.get("name")) == "github" for server in runtime["servers"]
+    ):
+        return "", ""
     secrets = runtime_mcp._secrets().get("github") or {}  # noqa: SLF001
     cfg = (runtime_mcp._overlay().get("connector_config") or {}).get("github") or {}  # noqa: SLF001
     # Also merge live server env if present
-    for s in runtime_mcp.get().get("servers") or []:
+    for s in runtime["servers"]:
         if (s.get("connector_id") or s.get("name")) == "github":
             env = s.get("env") or {}
             if env.get("GITHUB_TOKEN"):
@@ -38,11 +43,10 @@ def _creds() -> tuple[str, str]:
 def _github_connected() -> bool:
     from orchestrator.runtime_mcp import runtime_mcp
 
-    for s in runtime_mcp.get().get("servers") or []:
-        if (s.get("connector_id") or s.get("name")) == "github":
-            return True
-    token, _ = _creds()
-    return bool(token)
+    cfg = runtime_mcp.get()
+    return bool(cfg["enabled"] and any(
+        (s.get("connector_id") or s.get("name")) == "github" for s in cfg["servers"]
+    ) and _creds()[0])
 
 
 def _headers(token: str) -> dict[str, str]:

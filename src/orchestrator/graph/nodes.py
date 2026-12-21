@@ -4,6 +4,7 @@ import json
 from typing import Any, Optional
 
 from orchestrator.config import settings
+from orchestrator.activity import activity_store
 from orchestrator.hitl.queue import approval_queue
 from orchestrator.llm.client import current_agent, current_task_id, llm_client
 from orchestrator.memory.semantic import semantic_memory
@@ -94,6 +95,14 @@ def _save_task_progress(task_id: str, **fields: Any) -> None:
     task = task_store.get(task_id)
     if not task:
         return
+    status = fields.get("status")
+    labels = {
+        TaskStatus.planning: "Thinking", TaskStatus.executing: "Working",
+        TaskStatus.reviewing: "Reviewing", TaskStatus.synthesizing: "Writing",
+        TaskStatus.awaiting_approval: "Waiting for your approval",
+    }
+    if status in labels:
+        activity_store.update(task_id, label=labels[status], detail="")
     for k, v in fields.items():
         if k == "results" and v is not None:
             task.results = [AgentResult.model_validate(x) if not isinstance(x, AgentResult) else x for x in v]
@@ -133,6 +142,8 @@ async def plan_node(state: dict[str, Any]) -> dict[str, Any]:
             system=plan_system,
             user=user,
             model=runtime_agents.model_for("supervisor", preset_id=preset),
+            required_keys=("subtasks",),
+            one_of_keys=("subtasks",),
         )
         # Normalize subtasks
         raw_subs = parsed.get("subtasks") or []
@@ -313,6 +324,7 @@ async def execute_specialists_node(state: dict[str, Any]) -> dict[str, Any]:
             attributes={"subtask_id": sub.id, "description": sub.description, "display_name": profile.get("display_name")},
         )
         _bind_context(task_id, sub.specialist.value)
+        activity_store.update(task_id, label="Working", detail=profile.get("display_name") or sub.specialist.value)
         context_bits = [f"Overall goal: {plan.goal}", f"Your subtask: {sub.description}"]
         for other in plan.subtasks:
             if other.id != sub.id and prior_outputs.get(other.id):
@@ -344,6 +356,7 @@ async def execute_specialists_node(state: dict[str, Any]) -> dict[str, Any]:
             for _round in range(3):
                 parsed, resp = await llm_client.chat_json(
                     system=system,
+                    one_of_keys=("tool_calls", "final_answer", "answer"),
                     user=(
                         f"ORIGINAL USER TASK:\n{state['prompt']}\n\n"
                         + "\n".join(context_bits)
@@ -392,7 +405,19 @@ async def execute_specialists_node(state: dict[str, Any]) -> dict[str, Any]:
                                         name = patched.get("tool") or name
                                 except Exception:  # noqa: BLE001
                                     pass
+                        label = "Working"
+                        if name == "web_search":
+                            label = "Searching the web"
+                        elif name == "code_exec":
+                            label = "Running code"
+                        elif "read" in name or "list" in name:
+                            label = "Reading"
+                        elif "write" in name:
+                            label = "Writing"
+                        app = "GitHub" if "github" in name else "Slack" if "slack" in name else ""
+                        activity_store.update(task_id, label=label, detail=app)
                         result = tool_registry.invoke(name, args)
+                        activity_store.update(task_id, label="Thinking", detail=profile.get("display_name") or role)
                         tool_calls_log.append(result)
                     continue
                 final_answer = parsed.get("final_answer") or parsed.get("answer") or ""
@@ -530,6 +555,7 @@ async def review_node(state: dict[str, Any]) -> dict[str, Any]:
                 review_system = f"{review_system}\nOutput contract: {contract}"
             parsed, resp = await llm_client.chat_json(
                 system=review_system,
+                required_keys=("passed", "score"),
                 user=user,
                 model=runtime_agents.model_for("reviewer", preset_id=_preset_id(state)),
             )
@@ -625,6 +651,7 @@ async def synthesize_node(state: dict[str, Any]) -> dict[str, Any]:
             {"role": "user", "content": user},
         ],
         model=runtime_agents.model_for("supervisor", preset_id=preset),
+        stream=True,
     )
     deliverable = resp["content"]
     working_memory.set(task_id, "draft_deliverable", deliverable)

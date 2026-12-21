@@ -6,7 +6,7 @@ Elio is being built as one place to ask for help with daily work and life: resea
 
 Describe the outcome, let Elio choose the appropriate tools and agents, follow its progress, approve actions when needed, and come back later to continue the work.
 
-> Early prototype. The current app runs individual tasks from a chat interface. Continuing conversations, reminders, recurring tasks, and many capabilities below are planned.
+> Early prototype. The current app links task turns into conversations, with formatted replies, live activity, and final-answer streaming. Reminders, recurring tasks, and many capabilities below are planned.
 
 ## Where Elio is going
 
@@ -19,25 +19,31 @@ Describe the outcome, let Elio choose the appropriate tools and agents, follow i
 
 The target includes requests such as “research this and draft a brief,” “turn these meeting notes into actions,” and “summarize my inbox every morning.” Email access and scheduling are not implemented yet.
 
-Read the [product vision](docs/VISION.md) and [implementation roadmap](ELIO_PRODUCT_PLAN.md).
+The first release is for the owner's daily use: Gmail, Google Calendar, and planning the day. Elio should prepare drafts freely and ask before sending, publishing, or changing connected services. Gmail and calendar integration are planned, not implemented.
+
+Read the [product requirements and release scope](docs/PRD.md), [product vision](docs/VISION.md), [implementation roadmap](ELIO_PRODUCT_PLAN.md), and [GitHub/model connection guide](docs/CONNECTIONS.md).
+
+See [chat behavior and streaming](docs/CHAT.md) for conversation limits, draft approvals, event handling, and verification scope.
 
 ## What exists today
 
 The repository contains a single-workspace prototype with:
 
-- React pages for Chat, Tasks, Connections, Agents, and Settings.
+- React pages for Chat, Tasks, Connections, Agents, and Settings. Chat renders Markdown, right-aligned user messages, left-aligned replies, and actual worker activity with animated dots.
+- Persistent follow-up chains with bounded conversation context, and final-answer token streaming over authenticated SSE.
 - FastAPI task APIs, Celery background jobs, and PostgreSQL task persistence.
-- A LangGraph workflow for memory retrieval, planning, sequential specialists, review, synthesis, approval, and persistence.
+- A direct streaming path for simple chat, with mode/rule routing to LangGraph for memory retrieval, planning, sequential specialists, review, synthesis, approval, and persistence.
 - Editable agent profiles and packs for research briefs, code review, and job applications.
 - Web search, workspace files, Python execution, native GitHub tools, and MCP integration with demo, filesystem, GitHub, and Slack servers.
-- GitHub OAuth/PAT configuration, model settings, persisted approvals, task history, audit records, transcripts, cost estimates, and tracing.
-- Ollama, OpenAI-compatible, Anthropic, and stub model paths.
+- GitHub device-code sign-in, model settings, persisted approvals, task history, audit records, transcripts, cost estimates, and tracing.
+- Ollama, OpenAI-compatible, OpenRouter, Anthropic, and stub model paths.
+- OpenRouter account sign-in, free-only chat guards, and optional semantic memory without a local model.
 
 These are capabilities present in source, not a claim that every integration has been validated end to end.
 
 ### Current limits
 
-Each submission creates a new task; reopening a result does not provide a continuing conversation. Progress is polled rather than streamed, and there is no task cancellation API. Intensity controls primarily affect approval settings; they do not implement different reasoning depths or execution budgets.
+Each submission still creates a task, linked to its preceding turn for conversation history. The model sees up to 11 earlier turns with per-message character limits; the UI displays up to 20 turns. Internal planning/specialist/review outputs are not streamed into the reply; only final synthesis is streamed, marked as a draft until approval. There is no task cancellation API. Quick uses direct chat; Assist routes conservatively; Work/Deep and agent packs use the workflow. Deep does not yet add different reasoning depth or cost budgets.
 
 Approval gates cover selected connector actions and final output. Built-in workspace file writes are currently ungated, so “ask before acting” is not a universal approval policy. Consistent action approvals are part of the first milestone.
 
@@ -69,7 +75,7 @@ docker compose up -d
 - API docs: [localhost:8000/docs](http://localhost:8000/docs)
 - Jaeger: [localhost:16686](http://localhost:16686)
 
-Compose publishes UI port 5174 but sets OAuth's frontend return URL to port 5173. Before using GitHub OAuth with the container UI, set `FRONTEND_PUBLIC_URL` to `http://localhost:5174` in **both** the `api` and `worker` service environment blocks. Editing only `.env` does not override those values. Host UI development uses port 5173.
+Compose publishes UI port 5174 and sets its sign-in return URL accordingly. Host UI development uses port 5173. For another origin, change `FRONTEND_PUBLIC_URL` in both API and worker environment blocks.
 
 ## Stack and repository
 
@@ -87,4 +93,4 @@ Compose publishes UI port 5174 but sets OAuth's frontend return URL to port 5173
 - `mcp_servers/`: connector servers.
 - `tests/` and `evals/`: existing checks and stub evaluation cases.
 
-Elio began as agent orchestration, became Mission Control, and evolved into a chat-first workspace. The next milestone is a continuing conversation that completes a connected task with visible progress and consistent approvals.
+Elio began as agent orchestration, became Mission Control, and evolved into a chat-first workspace. The next milestone is a reliable conversational foundation, followed by a sourced Gmail/calendar daily briefing and approved follow-through. See the PRD for acceptance criteria and proposed release boundaries.

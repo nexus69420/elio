@@ -21,6 +21,7 @@ import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TasksPage } from "./pages/TasksPage";
 import { useWorkspace, WorkspaceProvider } from "./workspace/WorkspaceContext";
+import { ConnectionNotice } from "./components/ConnectionNotice";
 
 /** Cursor-style sidebar toggle: panel frame + chevron (left = collapse, right = expand). */
 function SidebarToggleIcon({ direction }: { direction: "left" | "right" }) {
@@ -108,8 +109,10 @@ function Sidebar({
 
   const history = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return tasks.slice(0, 60);
-    return tasks.filter((t) => (t.title || t.prompt || t.id).toLowerCase().includes(q)).slice(0, 60);
+    const parents = new Set(tasks.map((t) => t.parent_task_id).filter(Boolean));
+    const latest = tasks.filter((t) => !parents.has(t.id));
+    if (!q) return latest.slice(0, 60);
+    return latest.filter((t) => (t.title || t.prompt || t.id).toLowerCase().includes(q)).slice(0, 60);
   }, [tasks, query]);
 
   const online = !!health?.ok;
@@ -259,7 +262,7 @@ function Sidebar({
                   <div className="sb-item-text">
                     <span className="sb-item-title">{taskLabel(t)}</span>
                     <span className={`sb-item-sub ${pending ? "warn" : statusTone(t.status)}`}>
-                      {pending ? "needs you" : t.status.replace(/_/g, " ")}
+                      {pending ? "needs you" : t.status === "failed" ? "last reply failed" : t.status.replace(/_/g, " ")}
                     </span>
                   </div>
                   <span className="sb-item-meta">{timeAgo(t.created_at || t.updated_at)}</span>
@@ -357,6 +360,7 @@ function Shell() {
     <div className="shell">
       <Sidebar collapsed={collapsed} setCollapsed={setCollapsed} />
       <main className={`main ${page === "chat" ? "main-chat" : ""}`}>
+        {page !== "chat" && <ConnectionNotice />}
         {page === "chat" && (
           <ChatPage inspectOpen={inspectOpen} onToggleInspect={() => setInspectOpen((v) => !v)} />
         )}

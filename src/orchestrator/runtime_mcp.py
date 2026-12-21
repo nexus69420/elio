@@ -124,7 +124,7 @@ class RuntimeMcpConfig:
                     "env_keys": list(env.keys()),
                 }
             )
-        connected_ids = {s.get("connector_id") or s.get("name") for s in cfg.get("servers") or []}
+        connected_ids = {s.get("connector_id") or s.get("name") for s in cfg.get("servers") or []} if cfg["enabled"] else set()
         catalog = []
         for pack in catalog_public():
             cid = pack["id"]
@@ -174,7 +174,7 @@ class RuntimeMcpConfig:
                 cleaned.append(item)
             overlay["servers"] = cleaned
         self._save(overlay)
-        return self.get()
+        return self.public_view()
 
     def enable_connector(self, connector_id: str, body: ConnectorEnableBody) -> dict[str, Any]:
         pack = get_pack(connector_id)
@@ -227,7 +227,15 @@ class RuntimeMcpConfig:
         overlay["servers"] = [
             s for s in servers if (s.get("connector_id") or s.get("name")) not in {connector_id, name}
         ]
+        secrets = overlay.get("secrets") or {}
+        secrets.pop(connector_id, None)
+        overlay["secrets"] = secrets
         self._save(overlay)
+        from orchestrator.tools.registry import tool_registry
+        tool_registry.unregister_prefix(f"mcp_{name}_")
+        if connector_id == "github":
+            tool_registry.unregister_prefix("github_")
+            self.client.incr("orchestrator:github_device_generation")
         return self.public_view()
 
 

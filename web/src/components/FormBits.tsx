@@ -9,11 +9,13 @@ export function ModelSelect({
   value,
   options,
   onChange,
+  optionLabels = {},
 }: {
   label: string;
   value: string;
   options: string[];
   onChange: (v: string) => void;
+  optionLabels?: Record<string, string>;
 }) {
   const opts = value && !options.includes(value) ? [value, ...options] : options;
   return (
@@ -22,7 +24,7 @@ export function ModelSelect({
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {opts.map((m) => (
           <option key={m} value={m}>
-            {m}
+            {optionLabels[m] || m}
           </option>
         ))}
       </select>

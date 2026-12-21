@@ -93,3 +93,17 @@ async def health():
         "data_dir": str(settings.data_dir.resolve()),
         "auth_required": bool((settings.orchestrator_api_token or "").strip()),
     }
+
+
+@app.get("/oauth/openrouter/callback")
+async def openrouter_callback(code: Optional[str] = None, state: Optional[str] = None):
+    from orchestrator.openrouter_auth import finish_callback
+    frontend = settings.frontend_public_url.rstrip("/")
+    if not code or not state:
+        return HTMLResponse("Missing sign-in code or state", status_code=400)
+    try:
+        await finish_callback(code, state)
+    except Exception:
+        # Never reflect provider bodies/keys into redirects or HTML.
+        return RedirectResponse(f"{frontend}/?connected=openrouter&error=Sign-in%20failed%20or%20expired")
+    return RedirectResponse(f"{frontend}/?connected=openrouter")

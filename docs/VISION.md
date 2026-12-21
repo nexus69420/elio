@@ -12,7 +12,7 @@ Ask naturally, provide the context and connections it needs, follow its progress
 4. **Deliver something useful.** Return an answer, draft, artifact, or completed action with a clear account of what succeeded and what remains.
 5. **Continue over time.** Understand follow-ups, retain relevant context, and eventually handle reminders and recurring work.
 
-This is the target experience. The prototype currently executes isolated task runs through a chat interface.
+This is the target experience. The prototype currently links task runs into follow-up conversations, with bounded history, Markdown replies, live activity, direct streamed answers, and streamed final synthesis for tool workflows. Independent conversation/message storage remains planned. Email and calendar integration is not implemented yet.
 
 ## Everyday capabilities
 
@@ -39,18 +39,18 @@ These areas guide expansion. They are not shipped-feature claims or a commitment
 - **Offer model choice.** Preserve a local path and optional cloud providers.
 - **Grow through integrations.** Expand around useful user journeys with explicit permissions and health checks.
 
-## First milestone: a conversation that gets work done
+## First release: a personal assistant for the day
 
-A continuing conversation should perform one useful connected task, show progress and tool results, ask for approval when needed, and retain the outcome for follow-up.
+The owner is the first user. Start with Gmail, Google Calendar, and planning the day: understand what needs attention, draft a realistic plan around existing commitments, refine it in conversation, and prepare replies or calendar actions.
 
-For example: summarize issues from a connected GitHub repository, refine the summary in the same conversation, and draft or create a follow-up issue. Creation must show the proposed action and wait for approval; rejection must leave the external repository unchanged.
+Elio can work freely on internal drafts. Sending, publishing, and changing connected services require approval of the specific action before execution. For example, “Help me plan today” produces a sourced briefing and proposed plan; “Reply that Thursday works” prepares a reply for review; sending it requires approval and a confirmed result.
 
-GitHub is a practical initial integration because code already exists. Elio's intended scope includes everyday work beyond software development.
+GitHub remains useful alongside this daily workflow. The first release is defined by the owner's daily needs rather than by which connector already exists. Reminders and recurring work follow once the interactive daily loop is reliable.
 
-See the [roadmap](../ELIO_PRODUCT_PLAN.md) for acceptance criteria and later capability areas.
+See the [PRD](PRD.md) for confirmed decisions, proposed boundaries, and release acceptance; see the [roadmap](../ELIO_PRODUCT_PLAN.md) for implementation progress.
 
 ## Decisions still open
 
-The initial user segment, first personal-admin integration, default autonomy rules, and hosted product model still need concrete decisions. Scheduling, browser work, voice, and broader connections are expansion areas; their order depends on a reliable conversational task foundation.
+On 8 November 2026 the owner chose personal daily use first, Gmail and Google Calendar as the first daily services, and approval before connected-service changes. Exact access scopes, installation experience, retention defaults, and hosted product model remain open. Scheduling, browser work, voice, and broader connections are expansion areas.
 
 The implementation is a single-workspace prototype. Hosted accounts, billing, collaboration, a marketplace, and native mobile clients have no committed release scope.

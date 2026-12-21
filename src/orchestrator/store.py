@@ -52,5 +52,17 @@ class TaskStore:
         task.status = status
         return self.save(task)
 
+    def conversation(self, task_id: str, limit: int = 20) -> list[TaskRecord]:
+        turns: list[TaskRecord] = []
+        seen: set[str] = set()
+        while task_id and task_id not in seen and len(turns) < limit:
+            seen.add(task_id)
+            task = self.get(task_id)
+            if not task:
+                break
+            turns.append(task)
+            task_id = task.parent_task_id
+        return list(reversed(turns))
+
 
 task_store = TaskStore()

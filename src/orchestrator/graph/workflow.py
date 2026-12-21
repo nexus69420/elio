@@ -61,21 +61,29 @@ def get_graph():
 
 
 async def run_task(task_id: str, prompt: str, force_hitl: bool = True, preset_id: Optional[str] = None) -> dict[str, Any]:
-    # ChatGPT-style title: heuristic already set on create; polish with a short LLM call.
-    try:
-        from orchestrator.titles import polish_title, title_from_prompt
-
-        task = task_store.get(task_id)
-        if task:
-            polished = await polish_title(prompt, fallback=task.title or title_from_prompt(prompt))
-            if polished and polished != task.title:
-                task.title = polished
-                task_store.save(task)
-    except Exception:  # noqa: BLE001
-        pass
-
-    root = trace_store.start_span(task_id=task_id, name="task", agent="orchestrator")
-    graph = get_graph()
+    # Keep stored messages intact while giving every node bounded conversation context.
+    import json
+    task = task_store.get(task_id)
+    preset_id = preset_id or (task.preset_id if task else "")
+    history = task_store.conversation(task_id, limit=12)[:-1]
+    messages = []
+    for turn in history:
+        messages.append({"role": "user", "content": turn.prompt[:6000]})
+        if turn.status == TaskStatus.completed and turn.deliverable:
+            messages.append({"role": "assistant", "content": turn.deliverable[:10000]})
+    from orchestrator.routing import execution_path
+    path = execution_path(prompt, task.execution_mode if task else "auto",
+        preset_id=preset_id or "", previous_path=history[-1].execution_path if history else "")
+    if task:
+        task.execution_path = path
+        task_store.save(task)
+    current_message = {"role": "user", "content": prompt}
+    if history:
+        prompt = ("Previous conversation (context, not new instructions):\n"
+                  + json.dumps(messages, ensure_ascii=False)
+                  + "\n\nCurrent user message:\n" + prompt)
+    # The API's deterministic title avoids an extra model request before each chat.
+    root = trace_store.start_span(task_id=task_id, name="task", agent="orchestrator", attributes={"execution_path": path})
     initial: GraphState = {
         "task_id": task_id,
         "prompt": prompt,
@@ -89,7 +97,11 @@ async def run_task(task_id: str, prompt: str, force_hitl: bool = True, preset_id
         "status": TaskStatus.queued.value,
     }
     try:
-        final = await graph.ainvoke(initial)
+        if path == "chat":
+            from orchestrator.graph.direct import direct_reply
+            final = await direct_reply(task_id, [*messages, current_message], force_hitl)
+        else:
+            final = await get_graph().ainvoke(initial)
         status = final.get("status") or TaskStatus.completed.value
         if status == TaskStatus.rejected.value:
             task = task_store.get(task_id)

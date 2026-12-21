@@ -1,3 +1,4 @@
+import { OpenRouterSettings } from "../components/OpenRouterSettings";
 import { formatUsd, preview, shortId } from "../api";
 import { mergeOpts, ModelSelect } from "../components/FormBits";
 import { useWorkspace } from "../workspace/WorkspaceContext";
@@ -5,6 +6,9 @@ import { useWorkspace } from "../workspace/WorkspaceContext";
 export function SettingsPage() {
   const {
     health,
+    connectionIssue,
+    workspaceWarnings,
+    refresh,
     llmSettings,
     openaiKeyDraft,
     setOpenaiKeyDraft,
@@ -50,6 +54,11 @@ export function SettingsPage() {
           </button>
         </div>
       </div>
+
+      {!connectionIssue && workspaceWarnings.length > 0 && <div className="connection-notice" role="status">
+        <span>Some workspace details couldn't load: {workspaceWarnings.join(", ")}.</span>
+        <button type="button" onClick={refresh}>Reload details</button>
+      </div>}
 
       {!llmSettings ? (
         <div className="panel">
@@ -119,7 +128,7 @@ export function SettingsPage() {
                 />
               </div>
               <div className="field">
-                <label>Base URL (OpenAI-compatible / OpenRouter)</label>
+                <label>Base URL (OpenAI-compatible)</label>
                 <input
                   value={llmSettings.openai_base_url}
                   onChange={(e) => patchSettings({ openai_base_url: e.target.value })}
@@ -173,6 +182,29 @@ export function SettingsPage() {
               </div>
             </>
           )}
+
+          {llmSettings.llm_provider === "openrouter" && <OpenRouterSettings />}
+
+          {llmSettings.llm_provider !== "stub" && <>
+            <div className="field">
+              <label>Semantic memory</label>
+              <select value={llmSettings.embedding_provider} onChange={(e) => patchSettings({ embedding_provider: e.target.value as typeof llmSettings.embedding_provider })}>
+                <option value="auto">Provider default ({llmSettings.effective_embedding_provider})</option>
+                <option value="none">Off — keep task history without semantic memory</option>
+                <option value="ollama">Local Ollama embeddings</option>
+                <option value="openai">OpenAI embeddings (API charges may apply)</option>
+              </select>
+              <p className="hint">OpenRouter defaults to semantic memory off. Local models are optional.</p>
+            </div>
+            {llmSettings.embedding_provider === "ollama" && llmSettings.llm_provider !== "ollama" && <>
+              <div className="field"><label>Ollama host for embeddings</label><input value={llmSettings.ollama_host} onChange={(e) => patchSettings({ ollama_host: e.target.value })} /></div>
+              <ModelSelect label="Embedding model" value={llmSettings.embed_model} options={llmSettings.presets.ollama?.embed_models || []} onChange={(v) => patchSettings({ embed_model: v })} />
+            </>}
+            {(llmSettings.embedding_provider === "openai" || (llmSettings.embedding_provider === "auto" && llmSettings.llm_provider === "openai")) && <>
+              <ModelSelect label="OpenAI embedding model" value={llmSettings.openai_embed_model} options={llmSettings.presets.openai?.embed_models || []} onChange={(v) => patchSettings({ openai_embed_model: v })} />
+              {llmSettings.llm_provider !== "openai" && <div className="field"><label>OpenAI key for embeddings</label><input type="password" autoComplete="off" value={openaiKeyDraft} onChange={(e) => setOpenaiKeyDraft(e.target.value)} placeholder={llmSettings.openai_api_key_set ? "Leave blank to keep" : "OpenAI API key"} /></div>}
+            </>}
+          </>}
 
           {llmSettings.llm_provider === "stub" && (
             <div className="empty">Stub mode — canned responses, no GPU or API key.</div>

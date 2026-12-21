@@ -1,3 +1,4 @@
+import { GitHubConnect } from "../components/GitHubConnect";
 import { RefreshCw } from "lucide-react";
 import { useWorkspace } from "../workspace/WorkspaceContext";
 
@@ -16,16 +17,10 @@ export function ConnectionsPage() {
     setExpandedConnector,
     connectorDrafts,
     connectorConfigDrafts,
-    oauthClientId,
-    setOauthClientId,
-    oauthClientSecret,
-    setOauthClientSecret,
     reloadMcpConnectors,
     saveMcpConnectors,
     enableAppConnector,
     disableAppConnector,
-    saveGithubOauthApp,
-    connectGithubOAuth,
     patchConnectorSecret,
     patchConnectorConfig,
   } = w;
@@ -90,26 +85,13 @@ export function ConnectionsPage() {
                     Connected{c.config?.GITHUB_DEFAULT_OWNER ? ` · ${c.config.GITHUB_DEFAULT_OWNER}` : ""}
                   </span>
                 )}
-                {c.id === "github" && !c.connected && (
-                  <button
-                    className="btn btn-primary"
-                    type="button"
-                    disabled={connectorsBusy || !connectors?.github_oauth?.configured}
-                    onClick={() => {
-                      if (connectors?.github_oauth?.configured) connectGithubOAuth();
-                      else setExpandedConnector("github");
-                    }}
-                  >
-                    Connect with GitHub
-                  </button>
-                )}
-                <button
+                {c.id !== "github" && <button
                   className="btn btn-secondary"
                   type="button"
                   onClick={() => setExpandedConnector(expandedConnector === c.id ? null : c.id)}
                 >
                   {expandedConnector === c.id ? "Hide" : c.connected ? "Manage" : "Setup"}
-                </button>
+                </button>}
                 {c.connected && (
                   <button
                     className="btn btn-secondary"
@@ -122,109 +104,8 @@ export function ConnectionsPage() {
                 )}
               </div>
 
-              {expandedConnector === c.id && c.id === "github" && (
-                <div className="connector-form">
-                  {!c.connected && (
-                    <ol className="oauth-steps">
-                      <li>
-                        Open{" "}
-                        <a
-                          href={
-                            connectors?.github_oauth?.create_app_url ||
-                            "https://github.com/settings/applications/new"
-                          }
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          New OAuth App
-                        </a>
-                      </li>
-                      <li>
-                        Homepage: <code>{connectors?.github_oauth?.frontend_url || "http://127.0.0.1:5173"}</code>
-                      </li>
-                      <li>
-                        Callback:{" "}
-                        <code>
-                          {connectors?.github_oauth?.authorize_callback_url ||
-                            "http://127.0.0.1:8000/oauth/github/callback"}
-                        </code>
-                      </li>
-                    </ol>
-                  )}
-                  <div className="field">
-                    <label>
-                      Client ID
-                      {connectors?.github_oauth?.client_id_masked
-                        ? ` (saved: ${connectors.github_oauth.client_id_masked})`
-                        : ""}
-                    </label>
-                    <input
-                      value={oauthClientId}
-                      onChange={(e) => setOauthClientId(e.target.value)}
-                      placeholder={connectors?.github_oauth?.client_id_set ? "Leave blank to keep" : "Ov23…"}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Client secret {connectors?.github_oauth?.client_secret_set ? "(saved)" : ""}</label>
-                    <input
-                      type="password"
-                      value={oauthClientSecret}
-                      onChange={(e) => setOauthClientSecret(e.target.value)}
-                      placeholder={connectors?.github_oauth?.client_secret_set ? "Leave blank to keep" : "••••••••"}
-                    />
-                  </div>
-                  <div className="field">
-                    <label>Default owner / org</label>
-                    <input
-                      placeholder="your-username"
-                      value={
-                        (connectorConfigDrafts.github || {}).GITHUB_DEFAULT_OWNER ??
-                        c.config?.GITHUB_DEFAULT_OWNER ??
-                        ""
-                      }
-                      onChange={(e) => patchConnectorConfig("github", "GITHUB_DEFAULT_OWNER", e.target.value)}
-                    />
-                  </div>
-                  <div className="actions">
-                    <button className="btn btn-secondary" type="button" disabled={connectorsBusy} onClick={saveGithubOauthApp}>
-                      Save OAuth App
-                    </button>
-                    <button
-                      className="btn btn-primary"
-                      type="button"
-                      disabled={connectorsBusy || !connectors?.github_oauth?.configured}
-                      onClick={connectGithubOAuth}
-                    >
-                      {c.connected ? "Re-authorize" : "Connect with GitHub"}
-                    </button>
-                  </div>
-                  <details style={{ marginTop: 14 }}>
-                    <summary className="muted">Advanced: personal access token</summary>
-                    {(c.secret_fields || []).map((f: any) => (
-                      <div className="field" key={f.key} style={{ marginTop: 10 }}>
-                        <label>
-                          {f.label}
-                          {c.secrets_masked?.[f.key] ? ` (saved: ${c.secrets_masked[f.key]})` : ""}
-                        </label>
-                        <input
-                          type="password"
-                          placeholder={c.secrets_set?.[f.key] ? "Leave blank to keep" : f.placeholder}
-                          value={(connectorDrafts[c.id] || {})[f.key] || ""}
-                          onChange={(e) => patchConnectorSecret(c.id, f.key, e.target.value)}
-                        />
-                      </div>
-                    ))}
-                    <button
-                      className="btn btn-secondary"
-                      type="button"
-                      disabled={connectorsBusy}
-                      onClick={() => enableAppConnector(c.id)}
-                      style={{ marginTop: 8 }}
-                    >
-                      Enable with PAT
-                    </button>
-                  </details>
-                </div>
+              {c.id === "github" && !c.connected && (
+                <GitHubConnect configured={!!connectors?.github_device?.configured} onConnected={w.refresh} />
               )}
 
               {expandedConnector === c.id && c.id !== "github" && (
