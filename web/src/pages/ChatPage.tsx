@@ -67,6 +67,7 @@ export function ChatPage({
     selectedId,
     approvals,
     busy,
+    connectionIssue,
     sendMessage,
     resolve,
     resolvingId,
@@ -88,12 +89,17 @@ export function ChatPage({
   useEffect(() => {
     setHistory([]);
     pinned.current = true;
+  }, [selectedId]);
+  useEffect(() => {
+    // A chat opened while offline has no task yet. Fetch its earlier turns
+    // when the task arrives, and retry after the connection recovers.
+    if (!selectedId || !storedTask || connectionIssue) return;
     let active = true;
-    if (selectedId) api<Task[]>(`/v1/tasks/${selectedId}/conversation`).then((turns) => {
+    api<Task[]>(`/v1/tasks/${selectedId}/conversation`).then((turns) => {
       if (active) setHistory(turns.slice(0, -1));
     }).catch(() => {});
     return () => { active = false; };
-  }, [selectedId]);
+  }, [selectedId, storedTask?.id, connectionIssue]);
   const answer = selected?.deliverable || snapshot?.answer || "";
   useEffect(() => {
     if (pinned.current && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;

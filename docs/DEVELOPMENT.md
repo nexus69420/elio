@@ -165,6 +165,7 @@ The 22 October documentation refresh was checked against source and local links.
 - Both stub workflow evaluation cases passed against PostgreSQL/Redis.
 - A clean `npm ci --ignore-scripts --no-audit --no-fund`, TypeScript checking, the Vite production build, and Compose configuration validation passed.
 - A browser smoke test exercised the real API and Celery worker with isolated SQLite/Redis-compatible storage and the stub model: submission, completion, rendered Markdown, follow-ups, and restored history after reload. GitHub's unconfigured state and OpenRouter settings were also checked.
+- A cold page load during an API outage exposed a missing history retry. The UI now loads earlier turns when the task becomes available and after reconnection; a repeated outage/restart check restored both turns automatically with their completed state intact.
 - The public OpenRouter catalog confirmed zero text prices and compatible parameters for the refreshed three-model pool. This did not perform authenticated model inference.
 - Documentation links, Python parsing, whitespace checks, and a credential-pattern scan passed. No real model keys, local backup notes, or test databases are included in the changes.
 
