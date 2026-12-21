@@ -37,6 +37,7 @@ class TranscriptStore:
         input_tokens: int,
         output_tokens: int,
         format_json: bool = False,
+        reported_cost_usd: float | None = None,
     ) -> dict[str, Any]:
         turn = {
             "ts": utc_now(),
@@ -48,6 +49,7 @@ class TranscriptStore:
             "response": response,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
+            "reported_cost_usd": reported_cost_usd,
         }
         self.client.rpush(self._key(task_id), json.dumps(turn))
         self.client.expire(self._key(task_id), 86400 * 14)

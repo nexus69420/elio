@@ -54,6 +54,8 @@ async def _call_mcp_tool(server_name: str, tool_name: str, arguments: dict[str, 
     from mcp.client.stdio import stdio_client
 
     cfg_block = runtime_mcp.get()
+    if not cfg_block["enabled"]:
+        raise RuntimeError("Connectors are disabled")
     servers = {s["name"]: s for s in cfg_block.get("servers") or []}
     cfg = servers.get(server_name)
     if not cfg:
@@ -75,7 +77,9 @@ async def _call_mcp_tool(server_name: str, tool_name: str, arguments: dict[str, 
                     texts.append(text)
                 else:
                     texts.append(str(block))
-            return {"server": server_name, "tool": tool_name, "content": texts, "isError": bool(result.isError)}
+            if result.isError:
+                raise RuntimeError(f"Connector {server_name} tool {tool_name} failed: {' '.join(texts)[:500]}")
+            return {"server": server_name, "tool": tool_name, "content": texts, "isError": False}
 
 
 async def _list_mcp_tools(cfg: dict[str, Any]) -> list[dict[str, Any]]:

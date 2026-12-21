@@ -3,6 +3,14 @@ export const API = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000";
 const LS_TOKEN = "orch_api_token";
 const LS_ACTOR = "orch_actor";
 
+export class ApiConnectionError extends Error {
+  constructor() { super("Cannot reach Elio's local backend. Check that the API is running."); }
+}
+
+export class ApiHttpError extends Error {
+  constructor(public status: number, detail: string) { super(`${status} ${detail}`); }
+}
+
 export function getApiToken() {
   return localStorage.getItem(LS_TOKEN) || "";
 }
@@ -29,15 +37,21 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   if (token) headers["X-API-Key"] = token;
   headers["X-Actor"] = getActor();
 
-  const res = await fetch(`${API}${path}`, {
-    ...options,
-    headers,
-  });
-  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  let res: Response;
+  try {
+    res = await fetch(`${API}${path}`, { ...options, headers });
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new ApiConnectionError();
+  }
+  if (!res.ok) throw new ApiHttpError(res.status, await res.text());
   return res.json();
 }
 
 export type Task = {
+  execution_mode?: "auto" | "chat" | "work";
+  execution_path?: "chat" | "work" | "";
+  parent_task_id?: string;
   id: string;
   prompt: string;
   title?: string;
@@ -79,6 +93,12 @@ export type LLMSettings = {
   llm_provider: string;
   ollama_host: string;
   openai_base_url: string;
+  openrouter_api_key_set: boolean;
+  openrouter_supervisor_model: string;
+  openrouter_specialist_model: string;
+  openrouter_free_only: boolean;
+  embedding_provider: "auto" | "none" | "ollama" | "openai";
+  effective_embedding_provider: string;
   openai_api_key_set: boolean;
   openai_api_key_masked: string;
   anthropic_api_key_set: boolean;

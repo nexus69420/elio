@@ -22,8 +22,17 @@ router = APIRouter(prefix="/v1", dependencies=[Depends(require_actor)])
 
 @router.post("/tasks", response_model=TaskRecord)
 async def create_task(body: TaskCreate, actor: str = Depends(require_actor)) -> TaskRecord:
+    if body.parent_task_id:
+        parent = task_store.get(body.parent_task_id)
+        if not parent:
+            raise HTTPException(404, "Conversation not found")
+        if parent.status not in {TaskStatus.completed, TaskStatus.failed, TaskStatus.rejected}:
+            raise HTTPException(409, "Wait for the current reply before sending a follow-up")
     register_default_tools()
     title = title_from_prompt(body.prompt)
+    if body.parent_task_id:
+        first = task_store.conversation(body.parent_task_id)[0]
+        title = first.title or title_from_prompt(first.prompt)
     preset_id = (body.preset_id or "").strip()
     if preset_id:
         from orchestrator.runtime_agents import runtime_agents
@@ -31,6 +40,8 @@ async def create_task(body: TaskCreate, actor: str = Depends(require_actor)) -> 
         if not runtime_agents.get_preset(preset_id):
             raise HTTPException(400, f"Unknown preset_id: {preset_id}")
     task = TaskRecord(
+        execution_mode=body.execution_mode,
+        parent_task_id=body.parent_task_id,
         prompt=body.prompt,
         title=title,
         force_hitl=body.force_hitl,
@@ -62,26 +73,8 @@ async def list_tasks(limit: int = 20) -> list[TaskRecord]:
     for t in tasks:
         if not t.title:
             t.title = title_from_prompt(t.prompt)
-        # Orphan gates: status stuck on awaiting_approval but nothing in the HITL queue
-        if t.status == TaskStatus.awaiting_approval:
-            pending = approval_queue.list_pending(task_id=t.id)
-            if not pending:
-                t.status = TaskStatus.failed
-                t.error = t.error or "Stuck awaiting approval with no pending gate (worker likely restarted)."
-                task_store.save(t)
-        # Dead queue messages after worker restarts
-        elif t.status == TaskStatus.queued:
-            from datetime import datetime, timezone
-
-            try:
-                created = datetime.fromisoformat(t.created_at.replace("Z", "+00:00"))
-                age = (datetime.now(timezone.utc) - created).total_seconds()
-            except Exception:  # noqa: BLE001
-                age = 0
-            if age > 120:
-                t.status = TaskStatus.failed
-                t.error = t.error or "Task stayed queued too long — Celery worker was likely down."
-                task_store.save(t)
+        # A resolved gate can precede the worker's next status update. Queue age
+        # also does not establish failure; readers must not overwrite worker state.
     return tasks
 
 
@@ -91,6 +84,47 @@ async def get_task(task_id: str) -> TaskRecord:
     if not task:
         raise HTTPException(404, "Task not found")
     return task
+
+
+@router.get("/tasks/{task_id}/conversation", response_model=list[TaskRecord])
+async def get_conversation(task_id: str):
+    if not task_store.get(task_id):
+        raise HTTPException(404, "Conversation not found")
+    return task_store.conversation(task_id)
+
+
+@router.get("/tasks/{task_id}/events")
+async def task_events(task_id: str):
+    import asyncio
+    import json
+    from fastapi.responses import StreamingResponse
+    from orchestrator.activity import activity_store
+
+    if not task_store.get(task_id):
+        raise HTTPException(404, "Task not found")
+
+    async def events():
+        previous = ""
+        ticks = 0
+        while True:
+            task = task_store.get(task_id)
+            if not task:
+                break
+            snapshot = {"task": task.model_dump(mode="json"), **activity_store.get(task_id)}
+            data = json.dumps(snapshot)
+            if data != previous:
+                yield f"data: {data}\n\n"
+                previous = data
+            elif ticks % 60 == 0:
+                yield ": heartbeat\n\n"
+            if task.status in {TaskStatus.completed, TaskStatus.failed, TaskStatus.rejected}:
+                break
+            ticks += 1
+            await asyncio.sleep(0.25)
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+    })
 
 
 @router.get("/approvals")
@@ -275,6 +309,7 @@ async def get_connectors():
         },
         "catalog": public.get("catalog") or [],
         "github_oauth": public.get("github_oauth") or {},
+        "github_device": __import__("orchestrator.github_device", fromlist=["device_status"]).device_status(),
         "code_sandbox": __import__("orchestrator.config", fromlist=["settings"]).settings.code_sandbox,
     }
 
@@ -514,3 +549,50 @@ async def save_agent_preset(body: dict, actor: str = Depends(require_actor)):
     register_mcp_tools(reload=False)
     snap["available_tools"] = [t["name"] for t in tool_registry.list_tools()]
     return snap
+
+
+@router.post("/connectors/github/device")
+async def github_device_start(actor: str = Depends(require_actor)):
+    from orchestrator.github_device import start_device
+    try:
+        return await start_device(actor)
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, "Could not reach GitHub sign-in; try again") from exc
+
+
+@router.post("/connectors/github/device/{session_id}/poll")
+async def github_device_poll(session_id: str, actor: str = Depends(require_actor)):
+    from orchestrator.github_device import poll_device
+    try:
+        return await poll_device(session_id, actor)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, "Could not check GitHub sign-in; try again") from exc
+
+
+@router.delete("/connectors/github/device/{session_id}")
+async def github_device_cancel(session_id: str, actor: str = Depends(require_actor)):
+    from orchestrator.github_device import cancel_device
+    try:
+        cancel_device(session_id, actor)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/settings/openrouter/connect")
+async def openrouter_connect(actor: str = Depends(require_actor)):
+    from orchestrator.openrouter_auth import start_authorize
+    return start_authorize(actor)
+
+
+@router.get("/settings/openrouter/models")
+async def openrouter_models():
+    from orchestrator.openrouter_auth import free_models
+    try:
+        return {"models": await free_models(), "available": True}
+    except Exception:
+        return {"models": ["openrouter/free"], "available": False}

@@ -42,11 +42,11 @@ CONNECTOR_CATALOG: list[dict[str, Any]] = [
     {
         "id": "github",
         "name": "GitHub",
-        "description": "Connect with GitHub (OAuth consent) — issues, PRs, and repo files via the real API.",
+        "description": "Connect with a one-time code to work with your GitHub repositories, issues, and files.",
         "category": "dev",
         "docs_url": "https://github.com/settings/applications/new",
         "server_name": "github",
-        "capabilities": ["OAuth connect", "read issues", "create issues", "comment", "read/write files", "list PRs"],
+        "capabilities": ["Device-code sign-in", "read issues", "create issues", "comment", "read/write files", "list PRs"],
         "hitl_writes": True,
         "secret_fields": [
             {

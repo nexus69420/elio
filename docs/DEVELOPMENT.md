@@ -7,7 +7,7 @@ The [README](../README.md) describes current capabilities; the [product plan](..
 - Docker with Docker Compose for PostgreSQL, Redis, and Jaeger.
 - For host API/worker development: Python 3.11+ and a virtual environment.
 - For host UI development: Node.js 22 and npm (Compose also uses Node 22).
-- Ollama for default chat/embedding models, or configured provider credentials. Anthropic chat currently falls back to Ollama for embeddings.
+- Ollama for default local chat/embedding models, or configured provider credentials. OpenRouter defaults to semantic memory off and needs no local model. See [connections](CONNECTIONS.md).
 
 Copy configuration before starting:
 
@@ -29,6 +29,8 @@ Set `ORCHESTRATOR_API_TOKEN` to enable the optional API gate, and enter the same
 
 ## Container development stack
 
+## Host development: macOS/Linux
+
 From the repository root:
 
 ```bash
@@ -47,13 +49,17 @@ Compose mounts source and installs Python/npm dependencies on startup. This is a
 
 The container API/worker use `host.docker.internal:11434` for host Ollama.
 
-### GitHub OAuth return URL
+### Sign-in return URLs
 
-Compose publishes UI port 5174 but explicitly sets `FRONTEND_PUBLIC_URL` to `http://localhost:5173` on API and worker. For the container UI, change that value to `http://localhost:5174` in both services and recreate them. Service `environment` values override `env_file`; editing `.env` alone is insufficient.
+Compose publishes UI port 5174 and sets `FRONTEND_PUBLIC_URL` to `http://localhost:5174` on API and worker. For another origin, update both services. Service `environment` values override `env_file`; editing `.env` alone is insufficient.
 
-The GitHub callback is `http://localhost:8000/oauth/github/callback`; configure the OAuth app accordingly. Keep the browser hostname consistent with configured return/callback URLs.
+The OpenRouter callback is `http://localhost:8000/oauth/openrouter/callback`. GitHub device sign-in requires no callback; the legacy OAuth callback remains `http://localhost:8000/oauth/github/callback`. Keep the browser hostname consistent with configured return/callback URLs.
 
-## Host development: macOS/Linux
+## Connection messages
+
+The frontend and API are separate processes. The UI can remain open while the API is stopped or restarting. It retries failed core requests automatically, updates the online indicator, and reloads workspace details after reconnecting. Connection notices do not change saved task statuses. A successful reply remains completed even if its conversation's latest follow-up failed; Recents labels that case “last reply failed.”
+
+If a connection notice persists, check that the API is listening on the configured `VITE_API_BASE` (normally port 8000), along with its database and Redis. Authentication failures point to Settings. Optional details that fail to load appear in Settings rather than as chat failures. Refresh an older open tab once after updating the frontend code.
 
 From the repository root:
 
@@ -136,7 +142,7 @@ python -m pytest
 python -m evals.run_evals
 ```
 
-Existing tests/evaluations use a stub LLM. They do not validate real model quality, OAuth, or live connectors. The session fixture requires PostgreSQL/Redis and skips tests when unavailable, including existing tool tests. Check for skips before treating a run as successful validation.
+The suite uses stub and mocked provider responses. It covers GitHub device authorization, OpenRouter sign-in, streaming, retries, conversation history, and connector behavior, but does not establish real model quality or live account authorization. The session fixture requires PostgreSQL/Redis and skips tests when unavailable, including tool tests. Check for skips before treating a run as successful validation.
 
 The evaluation harness also needs runtime dependencies and infrastructure; “stub” does not mean infrastructure-free. It writes its report under `data/`.
 
@@ -152,3 +158,16 @@ The build script runs Vite; TypeScript checking is separate.
 Use `/health` to inspect database, Redis, and provider information. Its top-level `ok` alone is not an end-to-end readiness check.
 
 The 22 October documentation refresh was checked against source and local links. The application stack, provider calls, and integrations were not started or validated during that update.
+
+### Release verification: 21 December 2026
+
+- All 52 backend tests passed with no skips against isolated PostgreSQL 16 and Redis 7.4 containers. The suite also passed against SQLite and a Redis-compatible test server.
+- Both stub workflow evaluation cases passed against PostgreSQL/Redis.
+- A clean `npm ci --ignore-scripts --no-audit --no-fund`, TypeScript checking, the Vite production build, and Compose configuration validation passed.
+- A browser smoke test exercised the real API and Celery worker with isolated SQLite/Redis-compatible storage and the stub model: submission, completion, rendered Markdown, follow-ups, and restored history after reload. GitHub's unconfigured state and OpenRouter settings were also checked.
+- The public OpenRouter catalog confirmed zero text prices and compatible parameters for the refreshed three-model pool. This did not perform authenticated model inference.
+- Documentation links, Python parsing, whitespace checks, and a credential-pattern scan passed. No real model keys, local backup notes, or test databases are included in the changes.
+
+GitHub Actions now repeats the backend tests/evaluations using PostgreSQL/Redis and the frontend clean install/type check/build. The infrastructure preflight fails explicitly rather than allowing an unavailable service to turn the whole suite into skips.
+
+Live GitHub consent still needs the deployment's own public client ID. Hosted inference needs a user-owned provider key; this verification did not create or use one. Gmail and Google Calendar remain planned in the PRD.

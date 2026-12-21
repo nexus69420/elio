@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from contextvars import ContextVar
@@ -8,7 +9,8 @@ from typing import Any, Optional
 import httpx
 
 from orchestrator.config import settings
-from orchestrator.runtime_llm import runtime_llm
+from orchestrator.runtime_llm import runtime_llm, is_free_model
+from orchestrator.llm.errors import ModelResponseError
 
 # Set by graph nodes so transcripts can attribute turns to a task
 current_task_id: ContextVar[Optional[str]] = ContextVar("current_task_id", default=None)
@@ -20,7 +22,7 @@ def estimate_tokens(text: str) -> int:
 
 
 class LLMClient:
-    """Multi-provider chat + embed: ollama (default) | openai | anthropic | stub."""
+    """Multi-provider chat with separately configured embeddings."""
 
     def __init__(self) -> None:
         pass
@@ -47,13 +49,14 @@ class LLMClient:
     async def health(self) -> dict[str, Any]:
         if self.stub:
             return {"ok": True, "mode": "stub", "provider": "stub"}
-        if self.provider == "openai":
-            ok = bool(self.cfg.get("openai_api_key"))
+        if self.provider in {"openai", "openrouter"}:
+            provider = self.provider
+            ok = bool(self.cfg.get(f"{provider}_api_key"))
             return {
                 "ok": ok,
-                "mode": "openai",
-                "provider": "openai",
-                "error": None if ok else "OPENAI_API_KEY missing",
+                "mode": provider,
+                "provider": provider,
+                "error": None if ok else f"{provider.upper()}_API_KEY missing",
                 "model": runtime_llm.resolve_chat_model("supervisor"),
             }
         if self.provider == "anthropic":
@@ -87,17 +90,24 @@ class LLMClient:
         temperature: float = 0.2,
         format_json: bool = False,
         role: str = "supervisor",
+        stream: bool = False,
     ) -> dict[str, Any]:
         model = self._default_model(model, role=role)
         if self.stub:
             resp = self._stub_chat(messages, format_json=format_json)
-        elif self.provider == "openai":
-            resp = await self._chat_openai(messages, model, temperature, format_json)
+        elif self.provider in {"openai", "openrouter"}:
+            try:
+                async with asyncio.timeout(settings.openrouter_request_timeout if self.provider == "openrouter" else 180):
+                    resp = await self._chat_openai(messages, model, temperature, format_json, stream=stream)
+            except (TimeoutError, httpx.TimeoutException) as exc:
+                raise RuntimeError("The model took too long to reply. Try again or choose another model.") from exc
         elif self.provider == "anthropic":
-            resp = await self._chat_anthropic(messages, model, temperature, format_json)
+            resp = await self._chat_anthropic(messages, model, temperature, format_json, stream=stream)
         else:
-            resp = await self._chat_ollama(messages, model, temperature, format_json)
+            resp = await self._chat_ollama(messages, model, temperature, format_json, stream=stream)
 
+        if not isinstance(resp.get("content"), str) or not resp["content"].strip():
+            raise ModelResponseError("The model returned an empty reply. Try another model.")
         resp["provider"] = "stub" if self.stub else self.provider
         await self._record_transcript(messages, resp, format_json=format_json)
         return resp
@@ -108,6 +118,7 @@ class LLMClient:
         model: str,
         temperature: float,
         format_json: bool,
+        stream: bool = False,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
@@ -118,6 +129,11 @@ class LLMClient:
         if format_json:
             payload["format"] = "json"
         async with httpx.AsyncClient(timeout=180.0) as client:
+            if stream:
+                from orchestrator.llm.streaming import consume_stream
+                payload["stream"] = True
+                return await consume_stream(client, f"{self.host}/api/chat", body=payload,
+                    headers={}, model=model, task_id=current_task_id.get(), protocol="ollama")
             r = await client.post(f"{self.host}/api/chat", json=payload)
             r.raise_for_status()
             data = r.json()
@@ -141,10 +157,15 @@ class LLMClient:
         model: str,
         temperature: float,
         format_json: bool,
+        stream: bool = False,
     ) -> dict[str, Any]:
-        if not self.cfg.get("openai_api_key"):
-            raise RuntimeError("OPENAI_API_KEY not set — add it in Settings")
-        headers = {"Authorization": f"Bearer {self.cfg['openai_api_key']}"}
+        provider = self.provider
+        key = self.cfg.get(f"{provider}_api_key")
+        if not key:
+            raise RuntimeError(f"Connect {provider} or add its API key in Settings")
+        if provider == "openrouter" and self.cfg["openrouter_free_only"] and not is_free_model(model):
+            raise ValueError("Free-only mode blocks paid models, including per-agent overrides")
+        headers = {"Authorization": f"Bearer {key}"}
         body: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -153,15 +174,44 @@ class LLMClient:
         if format_json:
             body["response_format"] = {"type": "json_object"}
         base = self.cfg.get("openai_base_url") or settings.openai_base_url
+        if provider == "openrouter":
+            base = "https://openrouter.ai/api/v1"
+            body["max_tokens"] = 4096
+            if model == "openrouter/free":
+                from orchestrator.llm.free_pool import FREE_CHAT_MODELS
+                if self.cfg["openrouter_free_only"] and not all(is_free_model(candidate) for candidate in FREE_CHAT_MODELS):
+                    raise ValueError("Free-only mode blocks paid fallback models")
+                body.pop("model")
+                body["models"] = list(FREE_CHAT_MODELS)
+                body["reasoning"] = {"enabled": False}
+                body["provider"] = {"require_parameters": True}
+            if self.cfg["openrouter_free_only"]:
+                body.setdefault("provider", {})["max_price"] = {"prompt": 0, "completion": 0}
         async with httpx.AsyncClient(timeout=180.0, base_url=base) as client:
+            if stream:
+                from orchestrator.llm.streaming import consume_stream
+                body.update(stream=True, stream_options={"include_usage": True})
+                return await consume_stream(client, "/chat/completions", body=body,
+                    headers=headers, model=model, task_id=current_task_id.get())
             r = await client.post("/chat/completions", headers=headers, json=body)
+            if provider == "openrouter" and r.status_code in {401, 402, 429}:
+                errors = {401: "OpenRouter sign-in is invalid; reconnect your account", 402: "OpenRouter account or key budget is unavailable", 429: "OpenRouter request limit reached; wait before retrying"}
+                raise RuntimeError(errors[r.status_code])
             r.raise_for_status()
             data = r.json()
-            content = data["choices"][0]["message"]["content"] or ""
-            usage = data.get("usage") or {}
+            if isinstance(data, dict) and isinstance(data.get("error"), dict) and str(data["error"].get("code")) in {"401", "402", "429"}:
+                raise RuntimeError("The model account or request limit is unavailable. Check Settings or wait before retrying.")
+            if not isinstance(data, dict) or data.get("error") or not isinstance(data.get("choices"), list) or not data["choices"]:
+                raise ModelResponseError("The model could not return a usable reply. Try another model.")
+            choice = data["choices"][0]
+            message = choice.get("message") if isinstance(choice, dict) else None
+            content = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(content, str) or not content.strip():
+                raise ModelResponseError("The model returned an empty reply. Try another model.")
+            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
             return {
                 "content": content,
-                "model": model,
+                "model": data.get("model") or model,
                 "input_tokens": int(usage.get("prompt_tokens") or estimate_tokens("".join(m["content"] for m in messages))),
                 "output_tokens": int(usage.get("completion_tokens") or estimate_tokens(content)),
                 "raw": data,
@@ -173,6 +223,7 @@ class LLMClient:
         model: str,
         temperature: float,
         format_json: bool,
+        stream: bool = False,
     ) -> dict[str, Any]:
         if not self.cfg.get("anthropic_api_key"):
             raise RuntimeError("ANTHROPIC_API_KEY not set — add it in Settings")
@@ -193,6 +244,11 @@ class LLMClient:
             "messages": converted or [{"role": "user", "content": "Hello"}],
         }
         async with httpx.AsyncClient(timeout=180.0) as client:
+            if stream:
+                from orchestrator.llm.streaming import consume_stream
+                body["stream"] = True
+                return await consume_stream(client, "https://api.anthropic.com/v1/messages", body=body,
+                    headers=headers, model=model, task_id=current_task_id.get(), protocol="anthropic")
             r = await client.post("https://api.anthropic.com/v1/messages", headers=headers, json=body)
             r.raise_for_status()
             data = r.json()
@@ -208,13 +264,13 @@ class LLMClient:
             }
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
-        if self.stub:
+        provider = runtime_llm.resolve_embedding_provider()
+        if provider == "none":
+            raise RuntimeError("Semantic memory is disabled; select an embedding provider in Settings")
+        if provider == "stub":
             return [[float((hash(t) % 1000) / 1000.0)] * 8 for t in texts]
-        if self.provider == "openai":
+        if provider == "openai":
             return await self._embed_openai(texts)
-        if self.provider == "anthropic":
-            # Anthropic has no embeddings API — fall back to Ollama local embeds
-            return await self._embed_ollama(texts)
         return await self._embed_ollama(texts)
 
     async def _embed_ollama(self, texts: list[str]) -> list[list[float]]:
@@ -251,19 +307,27 @@ class LLMClient:
         model: Optional[str] = None,
         temperature: float = 0.1,
         role: str = "supervisor",
+        required_keys: tuple[str, ...] = (),
+        one_of_keys: tuple[str, ...] = (),
     ) -> tuple[dict[str, Any], dict[str, Any]]:
-        resp = await self.chat(
-            messages=[
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-            model=model,
-            temperature=temperature,
-            format_json=True,
-            role=role,
-        )
-        parsed = self._parse_json(resp["content"])
-        return parsed, resp
+        for attempt in range(2):
+            try:
+                resp = await self.chat(
+                    messages=[{"role": "system", "content": system},
+                              {"role": "user", "content": user + ("\nReturn only a JSON object matching the requested keys. No prose or code fences." if attempt else "")}],
+                    model=model, temperature=0 if attempt else temperature,
+                    format_json=True, role=role,
+                )
+                parsed = self._parse_json(resp["content"])
+                if not isinstance(parsed, dict) or any(k not in parsed for k in required_keys):
+                    raise ModelResponseError("Missing structured response fields")
+                if one_of_keys and not any(parsed.get(k) for k in one_of_keys):
+                    raise ModelResponseError("Missing structured response fields")
+                return parsed, resp
+            except (json.JSONDecodeError, ModelResponseError):
+                if attempt:
+                    raise ModelResponseError("The model couldn't produce a valid structured response after two attempts. Try another model.") from None
+        raise AssertionError("unreachable")
 
     async def _record_transcript(
         self,
@@ -288,6 +352,8 @@ class LLMClient:
                 input_tokens=int(resp.get("input_tokens") or 0),
                 output_tokens=int(resp.get("output_tokens") or 0),
                 format_json=format_json,
+                reported_cost_usd=(resp.get("raw", {}).get("usage") or {}).get("cost")
+                if resp.get("provider") == "openrouter" else None,
             )
         except Exception:  # noqa: BLE001
             pass

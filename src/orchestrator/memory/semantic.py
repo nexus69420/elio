@@ -23,9 +23,10 @@ class SemanticMemory:
     def _collection_name_for(self) -> str:
         # Isolate stub (8-d) from real embed models (e.g. nomic 768-d) so switching
         # ORCHESTRATOR_STUB_LLM never blows up with dimension mismatch.
-        if settings.orchestrator_stub_llm or runtime_llm.get().get("stub"):
+        if runtime_llm.resolve_embedding_provider() == "stub":
             return "agent_lessons_stub_d8"
-        model = re.sub(r"[^a-zA-Z0-9]+", "_", runtime_llm.resolve_embed_model()).strip("_").lower()
+        model_id = f"{runtime_llm.resolve_embedding_provider()}_{runtime_llm.resolve_embed_model()}"
+        model = re.sub(r"[^a-zA-Z0-9]+", "_", model_id).strip("_").lower()
         return f"agent_lessons_{model}"[:60] or "agent_lessons_default"
 
     def _get_collection(self):
@@ -41,7 +42,7 @@ class SemanticMemory:
         )
         self._collection = client.get_or_create_collection(
             name=name,
-            metadata={"hnsw:space": "cosine", "embed_model": settings.resolve_embed_model()},
+            metadata={"hnsw:space": "cosine", "embed_model": runtime_llm.resolve_embed_model()},
         )
         self._collection_name = name
         return self._collection
@@ -73,6 +74,8 @@ class SemanticMemory:
         approach: str,
         tools_used: list[str],
     ) -> dict[str, Any]:
+        if runtime_llm.resolve_embedding_provider() == "none":
+            return {"skipped": True, "reason": "Semantic memory disabled"}
         text = f"Task: {prompt}\nSummary: {summary}\nApproach: {approach}\nTools: {', '.join(tools_used)}"
         collection = self._get_collection()
         doc_id = hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
@@ -118,6 +121,8 @@ class SemanticMemory:
         return {"id": doc_id, "deduped": False, "hit_count": 1}
 
     async def retrieve(self, query: str, k: int = 3) -> list[dict[str, Any]]:
+        if runtime_llm.resolve_embedding_provider() == "none":
+            return []
         try:
             collection = self._get_collection()
             if collection.count() == 0:
@@ -156,6 +161,8 @@ class SemanticMemory:
             return []
 
     def list_all(self, limit: int = 50) -> list[dict[str, Any]]:
+        if runtime_llm.resolve_embedding_provider() == "none":
+            return []
         try:
             collection = self._get_collection()
             if collection.count() == 0:

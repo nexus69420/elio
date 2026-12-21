@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { Approval, preview } from "../api";
+import { Markdown } from "./Markdown";
 
 export function ApprovalCard({
   approval,
@@ -24,7 +25,9 @@ export function ApprovalCard({
         </div>
       </div>
       <p className="approval-reason">{approval.reason}</p>
-      <pre className="approval-body">{preview(approval.proposed_action, 900)}</pre>
+      {approval.proposed_action.trim().startsWith("{")
+        ? <pre className="approval-body">{preview(approval.proposed_action, 900)}</pre>
+        : <div className="approval-body"><Markdown>{approval.proposed_action}</Markdown></div>}
       {showModify && (
         <textarea
           className="prompt-input"

@@ -1,28 +1,32 @@
 # Elio product plan
 
-Updated 22 October 2026.
+Updated 8 November 2026.
 
 **Direction:** an everyday AI assistant that uses tools and specialized agents through a continuing chat to complete useful work across a person's apps and information.
 
-The [vision](docs/VISION.md) explains the intended experience. This plan separates code that exists from work still required. “Exists” means present in source, not verified in a running environment. All milestones below are planned; this documentation update does not implement them.
+The [vision](docs/VISION.md) explains the intended experience. The [PRD](docs/PRD.md) owns first-release requirements and separates confirmed choices from proposed boundaries. This plan tracks implementation: “exists” means present in source, not verified in a running environment. Checked items below are implemented; unchecked items remain planned.
+
+**First-release direction, confirmed 8 November:** a personal assistant for the owner's daily life and work, starting with Gmail, Google Calendar, and planning the day. Prepare internal drafts freely; ask before sending, publishing, or changing connected services. This policy is a target, not a claim about current approval coverage.
+
+Build in order: reliable foundation → read-only daily briefing and drafts → approved email/calendar actions. The last two checkpoints together complete the first daily-use release. GitHub remains a secondary capability and shared-policy test case.
 
 ## Current implementation baseline
 
 | Area | Present in the code | Gap to the intended experience |
 |------|---------------------|--------------------------------|
-| Chat and tasks | Composer, task list, recents, prompt/result views | Every message creates an isolated task; no persisted conversation/message model |
-| Execution | Celery jobs and LangGraph plan/execute/review | Fixed pipeline, sequential specialists; no direct-answer routing or dependency-aware fan-out |
-| Progress | Task/approval polling, traces, replay, Inspect | No streamed timeline or tokens; no cancellation API |
+| Chat and tasks | Markdown chat, task-linked follow-ups, bounded history and recents | No independent conversation/message model; context is capped |
+| Execution | Direct streamed chat or Celery/LangGraph plan/execute/review, selected by mode and conservative rules | Sequential specialists for tool work; no dependency-aware fan-out or semantic router |
+| Progress | Activity snapshots over SSE, streamed final-answer tokens, polling fallback, traces, Inspect | No ordered event timeline or cancellation API |
 | Approvals | PostgreSQL records, Redis notifications/polling, inline approve/modify/reject | Selected actions gated; built-in file writes ungated; final approval occurs after tools |
 | Agents | Supervisor, research, analysis, writing, code, reviewer; profiles and presets | Everyday task categories, capability selection, and agent evaluations |
 | Tools | Search, workspace files, Python execution, native GitHub subset, MCP | Structured results, consistent permissions, reliability, broader integrations |
-| Connections | GitHub OAuth/PAT; MCP demo/filesystem/GitHub/Slack configuration | Connection health/permissions and personal-admin connectors |
+| Connections | GitHub device-code sign-in; MCP demo/filesystem/GitHub/Slack configuration | Connection health/permissions and personal-admin connectors |
 | Memory | Redis working memory and workspace-wide Chroma lessons | Conversation context and memory inspection/edit/forget controls |
-| Models | Ollama, OpenAI-compatible, Anthropic, stub, editable settings | Verified provider/model combinations and task-aware routing |
+| Models | Ollama, OpenAI-compatible, OpenRouter, Anthropic, stub; curated general-purpose free pool, bounded JSON repair and reply deadlines | Broader model evaluation and availability monitoring |
 | Diagnostics | Audit, transcripts, estimated costs, OpenTelemetry/Jaeger | User-facing failure explanations and enforced budgets |
-| Controls | Packs and Quick/Assist/Work/Deep labels | Intensity primarily changes approval settings, not execution depth/budgets |
+| Controls | Quick selects chat; Assist routes; Work/Deep and packs select the agent workflow | Deep shares the Work pipeline; no enforced depth or cost budgets |
 
-## Milestone 1: continuing chat with reliable connected work
+## Milestone 1: reliable conversational foundation
 
 **Outcome:** work through a task over multiple messages, see what Elio is doing, approve a proposed action, and reopen the conversation with its context intact.
 
@@ -30,18 +34,18 @@ The [vision](docs/VISION.md) explains the intended experience. This plan separat
 
 - [ ] Persist conversations and ordered user/assistant messages separately from task runs.
 - [ ] Associate runs, approvals, and results with their conversation and initiating message.
-- [ ] Append follow-ups to the selected conversation; New chat starts a separate context.
-- [ ] Supply relevant history to the runtime with explicit context limits.
-- [ ] Reopen a conversation after refresh/restart without losing messages or completed outcomes.
-- [ ] Define behavior for messages sent while a run is active; preserve ordering and avoid accidental duplicate work.
-- [ ] Keep existing task records accessible when introducing conversations.
+- [x] Append follow-ups to the selected conversation; New chat starts a separate context.
+- [x] Supply relevant history to the runtime with explicit context limits.
+- [x] Reopen a conversation after refresh/restart without losing messages or completed outcomes.
+- [x] Block follow-up submission while the selected run is active; allow drafting while it runs. Background work continues if New chat is selected.
+- [x] Keep existing task records accessible when introducing conversations.
 
 ### Visible execution and control
 
 - [ ] Display an ordered timeline of plans, steps, tool calls/results, approvals, and terminal outcomes.
-- [ ] Deliver live progress events and recover the timeline after reconnecting.
+- [x] Deliver live activity/answer snapshots and recover the current state after reconnecting. An ordered timeline remains planned.
 - [ ] Support cancellation with an explicit terminal state. Prevent further actions once cancellation is acknowledged; show actions already completed or in flight.
-- [ ] Keep task listing read-only; determine failures from execution evidence rather than polling-time guesses.
+- [x] Keep task listing read-only; determine failures from execution evidence rather than polling-time guesses.
 - [ ] Define retry/recovery behavior so failures and duplicate job delivery do not silently repeat external writes.
 
 ### Consistent approvals
@@ -50,10 +54,12 @@ The [vision](docs/VISION.md) explains the intended experience. This plan separat
 - [ ] Show the target, action, and proposed arguments; validate edits and recheck permissions before execution.
 - [ ] Preserve rejection and approval history. Final-answer approval must not substitute for permission to execute an earlier action.
 - [ ] Resume pending approvals across API/worker boundaries and recover explicitly from interruption.
+- [ ] Apply the PRD's draft/read/write policy consistently; ordinary replies and internal drafts should not require final-output approval by default.
+- [ ] Provide startup/readiness checks and durable configuration/credential handling before daily mailbox use.
 
-### First connected journey and acceptance criteria
+### Foundation acceptance criteria
 
-Use the existing GitHub integration to summarize repository issues, refine the summary in the same conversation, and propose a follow-up issue. GitHub is the initial integration; the product direction includes everyday work beyond software development.
+Use fixture tools and the existing GitHub integration to exercise the shared approval and recovery contract. Live GitHub checks require deployment-owner registration and designated test resources. This is foundation validation; Gmail/calendar acceptance defines the first daily-use release.
 
 This milestone is complete when:
 
@@ -64,22 +70,26 @@ This milestone is complete when:
 5. Failure/restart checks cover persistence, approval resolution, external-write duplication, and recovery.
 6. The journey passes integration checks with fixtures or explicitly designated test resources, followed by browser verification. The validation record identifies live dependencies and side effects.
 
-## Milestone 2: useful everyday tasks
+## Milestone 2: Gmail, Google Calendar, and planning the day
 
-**Outcome:** support repeated personal and information work beyond the first technical integration.
+**Outcome:** start the day with a sourced briefing, refine a realistic plan in chat, prepare replies, and approve selected follow-through. Requirements and detailed acceptance are in the [PRD](docs/PRD.md).
 
-- [ ] Select and validate a first personal-admin integration, such as email or calendar.
-- [ ] Research/writing journeys with sources and reusable drafts/artifacts.
-- [ ] Inbox triage and reply drafts; meeting notes to actions.
-- [ ] File/URL attachments and conversation-scoped context.
+- [ ] Implement Google account connection for Gmail and Google Calendar; document deployment-owner consent setup and user-visible scopes.
 - [ ] Connection health checks and understandable read/write permissions.
+- [ ] Read a bounded, visible email window and the selected day's events in the user's timezone.
+- [ ] Produce a sourced daily briefing and plan; expose missing coverage, conflicts, and retrieval time.
+- [ ] Refine the plan and internal reply drafts with conversation context. No provider-side drafts without approval.
+- [ ] Complete a read-only daily-assistant checkpoint before enabling connected writes.
+- [ ] Send new emails/replies and create calendar events only after exact-action approval; revalidate edits, permissions, and conflicts.
+- [ ] Reconcile uncertain outcomes and prevent duplicate writes across retries/restarts.
+- [ ] Verify mailbox-data handling, credential protection, disconnect, retention, and deletion behavior.
 - [ ] Rename, search, pin, and archive conversations.
-- [ ] Inspect, edit, and forget longer-term memories separately from chat history.
-- [ ] Reusable workflows/custom agents without manual graph configuration.
-- [ ] Direct answers for simple requests and suitable specialists for complex work.
+- [ ] Separate explicit preferences from history; do not automatically store mailbox contents as semantic memory.
+- [x] Direct streamed answers for simple requests; conservative routing retains the agent workflow for tools. Quick/Work modes make the choice explicit.
 - [ ] Enforced step/time/cost budgets; intensity controls with actual runtime effects.
+- [ ] Pass the PRD's fixture/browser/live acceptance journey and record the proposed five-day owner-use trial.
 
-Choose concrete user journeys before expanding the connector catalog. Each needs a clear input, permissions, deliverable, and failure path.
+Start with the proposed one-account-per-service boundary. Bulk mailbox changes, moving/cancelling existing events, recurring events, and attachment sending are outside this release. Research/file attachments, meeting-note workflows, reusable custom agents, and broader memory controls remain expansion work rather than prerequisites for the daily loop.
 
 ## Milestone 3: work over time
 

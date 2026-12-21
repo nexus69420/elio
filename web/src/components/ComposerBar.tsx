@@ -72,12 +72,12 @@ export function ComposerBar({
           ref={taRef}
           className="composer-input"
           value={value}
-          disabled={busy}
-          placeholder="Do anything…"
+          aria-label="Message Elio"
+          placeholder="Message Elio…"
           rows={1}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               onSend();
             }

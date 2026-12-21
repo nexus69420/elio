@@ -63,7 +63,10 @@ def estimate_task_cost(turns: list[dict[str, Any]]) -> dict[str, Any]:
         model = turn.get("model") or "unknown"
         tin = int(turn.get("input_tokens") or 0)
         tout = int(turn.get("output_tokens") or 0)
-        c = cost_usd(provider=provider, model=model, input_tokens=tin, output_tokens=tout)
+        reported = turn.get("reported_cost_usd")
+        c = float(reported) if reported is not None else cost_usd(
+            provider=provider, model=model, input_tokens=tin, output_tokens=tout
+        )
         total += c
         input_tokens += tin
         output_tokens += tout
@@ -82,7 +85,7 @@ def estimate_task_cost(turns: list[dict[str, Any]]) -> dict[str, Any]:
         "output_tokens": output_tokens,
         "total_tokens": input_tokens + output_tokens,
         "by_model": list(by_model.values()),
-        "price_sheet_note": "USD list prices per 1M tokens; Ollama/stub = $0",
+        "price_sheet_note": "OpenRouter uses reported usage cost when available; other providers use approximate list prices. Check provider billing for final charges.",
     }
 
 

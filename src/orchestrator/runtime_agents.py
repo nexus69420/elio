@@ -13,6 +13,10 @@ REDIS_KEY = "orchestrator:agents_runtime"
 
 SPECIALIST_IDS = ("research", "analysis", "writing", "code")
 ALL_AGENT_IDS = ("supervisor", "research", "analysis", "writing", "code", "reviewer")
+DEFAULT_SUPERVISOR_INSTRUCTIONS = (
+    "Prefer lean plans. Prefer 3 subtasks: research, analysis, writing. "
+    "Mark the final writing subtask sensitive when the deliverable is user-facing."
+)
 
 DEFAULT_ROLE_TOOLS: dict[str, list[str]] = {
     "research": ["web_search", "file_write"],
@@ -28,10 +32,7 @@ def _default_agents() -> dict[str, dict[str, Any]]:
             "id": "supervisor",
             "display_name": "Supervisor",
             "kind": "supervisor",
-            "instructions": (
-                "Prefer lean plans. Prefer 3 subtasks: research, analysis, writing. "
-                "Mark the final writing subtask sensitive when the deliverable is user-facing."
-            ),
+            "instructions": DEFAULT_SUPERVISOR_INSTRUCTIONS,
             "output_contract": "",
             "tools": [],
             "model": "",

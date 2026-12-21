@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -17,6 +18,8 @@ import {
   LLMSettings,
   Task,
   api,
+  ApiConnectionError,
+  ApiHttpError,
   getActor,
   getApiToken,
   preview,
@@ -39,13 +42,15 @@ type WorkspaceValue = {
   setSelectedId: (id: string) => void;
   selected: Task | null;
   error: string;
+  connectionIssue: string;
+  workspaceWarnings: string[];
   setError: (e: string) => void;
   refreshing: boolean;
   busy: boolean;
   resolvingId: string;
   softPoll: () => Promise<void>;
   refresh: () => Promise<void>;
-  sendMessage: (prompt: string, opts: { intensity: Intensity; askBeforeActing: boolean; packId: string }) => Promise<void>;
+  sendMessage: (prompt: string, opts: { intensity: Intensity; askBeforeActing: boolean; packId: string }) => Promise<boolean>;
   resolve: (id: string, action: string, extra?: Record<string, string>) => Promise<void>;
   pendingForSelected: Approval[];
   hasActiveRuns: boolean;
@@ -79,20 +84,18 @@ type WorkspaceValue = {
   connectorConfigDrafts: Record<string, Record<string, string>>;
   expandedConnector: string | null;
   setExpandedConnector: (v: string | null) => void;
-  oauthClientId: string;
-  setOauthClientId: (v: string) => void;
-  oauthClientSecret: string;
-  setOauthClientSecret: (v: string) => void;
   saveMcpConnectors: () => Promise<void>;
   reloadMcpConnectors: () => Promise<void>;
   enableAppConnector: (id: string) => Promise<void>;
   disableAppConnector: (id: string) => Promise<void>;
-  saveGithubOauthApp: () => Promise<void>;
-  connectGithubOAuth: () => Promise<void>;
   patchConnectorSecret: (id: string, key: string, value: string) => void;
   patchConnectorConfig: (id: string, key: string, value: string) => void;
   // settings
   llmSettings: LLMSettings | null;
+  openrouterKeyDraft: string;
+  setOpenrouterKeyDraft: (v: string) => void;
+  connectOpenrouter: () => Promise<void>;
+  disconnectOpenrouter: () => Promise<void>;
   openaiKeyDraft: string;
   setOpenaiKeyDraft: (v: string) => void;
   anthropicKeyDraft: string;
@@ -132,14 +135,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get("chat") || "");
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (selectedId) url.searchParams.set("chat", selectedId);
+    else url.searchParams.delete("chat");
+    window.history.replaceState(null, "", url);
+  }, [selectedId]);
   const [error, setError] = useState("");
+  const [connectionIssue, setConnectionIssue] = useState("");
+  const [workspaceWarnings, setWorkspaceWarnings] = useState<string[]>([]);
+  const polling = useRef(false);
+  const disconnected = useRef(false);
+  const connectionCheck = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resolvingId, setResolvingId] = useState("");
 
   const [llmSettings, setLlmSettings] = useState<LLMSettings | null>(null);
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState("");
+  const [openrouterKeyDraft, setOpenrouterKeyDraft] = useState("");
   const [anthropicKeyDraft, setAnthropicKeyDraft] = useState("");
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsBusy, setSettingsBusy] = useState(false);
@@ -163,8 +178,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [connectorDrafts, setConnectorDrafts] = useState<Record<string, Record<string, string>>>({});
   const [connectorConfigDrafts, setConnectorConfigDrafts] = useState<Record<string, Record<string, string>>>({});
   const [expandedConnector, setExpandedConnector] = useState<string | null>(null);
-  const [oauthClientId, setOauthClientId] = useState("");
-  const [oauthClientSecret, setOauthClientSecret] = useState("");
 
   const [agentsConfig, setAgentsConfig] = useState<AgentsConfig | null>(null);
   const [selectedAgentId, setSelectedAgentId] = useState("research");
@@ -198,15 +211,35 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setTasks(t);
   }, []);
 
+  function updateConnection(results: PromiseSettledResult<any>[], check: number) {
+    // Ignore a slower, older check after a newer request has already recovered.
+    if (check !== connectionCheck.current) return;
+    const failure = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    if (!failure) { setConnectionIssue(""); return; }
+    if (failure.reason instanceof ApiConnectionError) {
+      setHealth(null);
+      setConnectionIssue("Elio is disconnected. Reconnecting automatically. Your saved chats haven't changed.");
+    } else if (failure.reason instanceof ApiHttpError && failure.reason.status === 401) {
+      setConnectionIssue("Elio needs a valid API token. Update it in Settings.");
+    } else {
+      setConnectionIssue("Elio couldn't load chat history or approvals. Retrying automatically.");
+    }
+  }
+
   const softPoll = useCallback(async () => {
+    if (polling.current) return;
+    polling.current = true;
+    const check = ++connectionCheck.current;
     try {
-      const calls: Promise<any>[] = [api<Task[]>("/v1/tasks"), api<Approval[]>("/v1/approvals")];
+      const calls: Promise<any>[] = [api<Task[]>("/v1/tasks"), api<Approval[]>("/v1/approvals"), api<Health>("/health")];
       if (selectedId) calls.push(api<Task>(`/v1/tasks/${selectedId}`));
       const settled = await Promise.allSettled(calls);
       if (settled[0].status === "fulfilled") applyTasks(settled[0].value);
       if (settled[1].status === "fulfilled") setApprovals(settled[1].value);
-      if (selectedId && settled[2]?.status === "fulfilled") {
-        const detail = settled[2].value as Task;
+      if (settled[2].status === "fulfilled") setHealth(settled[2].value);
+      updateConnection(settled.slice(0, 3), check);
+      if (selectedId && settled[3]?.status === "fulfilled") {
+        const detail = settled[3].value as Task;
         setTasks((prev) => {
           const idx = prev.findIndex((t) => t.id === detail.id);
           if (idx < 0) return [detail, ...prev];
@@ -217,10 +250,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     } catch {
       /* ignore */
-    }
+    } finally { polling.current = false; }
   }, [applyTasks, selectedId]);
 
   const refresh = useCallback(async () => {
+    const check = ++connectionCheck.current;
     try {
       setRefreshing(true);
       setError("");
@@ -236,11 +270,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         api<Array<{ id: string; document?: string; metadata?: Record<string, unknown> }>>("/v1/memory?limit=40"),
         api<Array<{ name: string; description?: string; requires_approval?: boolean }>>("/v1/tools"),
       ]);
-      const labels = ["health", "tasks", "approvals", "llm", "costs", "audit", "connectors", "agents", "memory", "tools"];
-      const errors: string[] = [];
-      results.forEach((r, i) => {
-        if (r.status === "rejected") errors.push(`${labels[i]}: ${(r as PromiseRejectedResult).reason?.message || (r as PromiseRejectedResult).reason}`);
-      });
+      const labels = ["health", "tasks", "approvals", "model settings", "usage totals", "activity log", "connections", "agents", "memory", "tools"];
+      updateConnection(results.slice(0, 3), check);
+      setWorkspaceWarnings(results.flatMap((r, i) => r.status === "rejected" && i > 2 ? [labels[i]] : []));
       const val = <T,>(i: number): T | undefined =>
         results[i].status === "fulfilled" ? (results[i] as PromiseFulfilledResult<T>).value : undefined;
 
@@ -275,7 +307,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           return prev;
         });
       }
-      if (errors.length) setError(errors.join(" · "));
     } catch (e: any) {
       setError(String(e.message || e));
     } finally {
@@ -288,14 +319,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const ms = hasActiveRuns ? 2000 : 8000;
+    const ms = hasActiveRuns || connectionIssue ? 2000 : 8000;
     const id = setInterval(() => softPoll(), ms);
     return () => clearInterval(id);
-  }, [hasActiveRuns, softPoll]);
+  }, [hasActiveRuns, connectionIssue, softPoll]);
+
+  useEffect(() => {
+    if (connectionIssue) { disconnected.current = true; return; }
+    if (disconnected.current) {
+      disconnected.current = false;
+      // Reload Settings/connectors too after the API becomes reachable again.
+      refresh();
+    }
+  }, [connectionIssue, refresh]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("connected") === "github") {
+    if (params.get("connected") === "openrouter") {
+      setPage("settings");
+      setSettingsMsg(params.get("error") || "Connected to OpenRouter. Free-only mode is on.");
+      window.history.replaceState({}, "", window.location.pathname);
+      refresh();
+    } else if (params.get("connected") === "github") {
       setPage("connections");
       setExpandedConnector("github");
       const err = params.get("error");
@@ -311,22 +356,26 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     prompt: string,
     opts: { intensity: Intensity; askBeforeActing: boolean; packId: string }
   ) {
-    if (!prompt.trim() || busy) return;
+    if (!prompt.trim() || busy || (selected && !["completed", "failed", "rejected"].includes(selected.status))) return false;
     setBusy(true);
     setError("");
     try {
       const mapped = resolveTaskOptions(opts.intensity, opts.askBeforeActing, opts.packId);
-      const body: Record<string, unknown> = { prompt, force_hitl: mapped.force_hitl };
+      const body: Record<string, unknown> = { prompt, force_hitl: mapped.force_hitl, execution_mode: mapped.execution_mode };
+      if (selectedId) body.parent_task_id = selectedId;
       if (mapped.preset_id) body.preset_id = mapped.preset_id;
       const task = await api<Task>("/v1/tasks", {
         method: "POST",
         body: JSON.stringify(body),
       });
       setSelectedId(task.id);
+      setTasks((prev) => [task, ...prev]);
       setPage("chat");
       await softPoll();
+      return true;
     } catch (e: any) {
       setError(String(e.message || e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -391,6 +440,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const body: Record<string, any> = {
         llm_provider: llmSettings.llm_provider,
+        openrouter_supervisor_model: llmSettings.openrouter_supervisor_model,
+        openrouter_specialist_model: llmSettings.openrouter_specialist_model,
+        openrouter_free_only: llmSettings.openrouter_free_only,
+        embedding_provider: llmSettings.embedding_provider,
         ollama_host: llmSettings.ollama_host,
         openai_base_url: llmSettings.openai_base_url,
         supervisor_model: llmSettings.supervisor_model,
@@ -403,6 +456,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         anthropic_specialist_model: llmSettings.anthropic_specialist_model,
       };
       if (openaiKeyDraft.trim()) body.openai_api_key = openaiKeyDraft.trim();
+      if (openrouterKeyDraft.trim()) body.openrouter_api_key = openrouterKeyDraft.trim();
       if (anthropicKeyDraft.trim()) body.anthropic_api_key = anthropicKeyDraft.trim();
       const saved = await api<LLMSettings>("/v1/settings/llm", {
         method: "PUT",
@@ -410,6 +464,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
       setLlmSettings(saved);
       setOpenaiKeyDraft("");
+      setOpenrouterKeyDraft("");
       setAnthropicKeyDraft("");
       setSettingsMsg("Saved. Workers pick this up on the next LLM call.");
       await refresh();
@@ -437,6 +492,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function connectOpenrouter() {
+    setSettingsBusy(true);
+    try {
+      const result = await api<{ authorize_url: string }>("/v1/settings/openrouter/connect", { method: "POST" });
+      window.location.href = result.authorize_url;
+    } catch (e: any) { setSettingsMsg(e.message || "Could not connect OpenRouter"); }
+    finally { setSettingsBusy(false); }
+  }
+
+  async function disconnectOpenrouter() {
+    setSettingsBusy(true);
+    try {
+      setLlmSettings(await api<LLMSettings>("/v1/settings/llm", {
+        method: "PUT", body: JSON.stringify({ clear_openrouter_key: true }),
+      }));
+      setOpenrouterKeyDraft("");
+      setSettingsMsg("Disconnected OpenRouter. You can also revoke Elio's key in your OpenRouter account.");
+    } catch (e: any) { setSettingsMsg(e.message || "Could not disconnect"); }
+    finally { setSettingsBusy(false); }
+  }
+
   function patchSettings(partial: Partial<LLMSettings>) {
     setLlmSettings((prev) => (prev ? { ...prev, ...partial } : prev));
   }
@@ -446,7 +522,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const preset = llmSettings.presets[provider];
     const next: Partial<LLMSettings> = { llm_provider: provider };
     if (preset) {
-      if (provider === "openai") {
+      if (provider === "openrouter") {
+        next.openrouter_supervisor_model = "openrouter/free";
+        next.openrouter_specialist_model = "openrouter/free";
+        next.openrouter_free_only = true;
+        next.embedding_provider = "none";
+      } else if (provider === "openai") {
         next.openai_supervisor_model = preset.supervisor_models[0];
         next.openai_specialist_model = preset.specialist_models[0];
         next.openai_embed_model = preset.embed_models[0];
@@ -533,41 +614,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     } catch (e: any) {
       setConnectorsMsg(String(e.message || e));
     } finally {
-      setConnectorsBusy(false);
-    }
-  }
-
-  async function saveGithubOauthApp() {
-    setConnectorsBusy(true);
-    setConnectorsMsg("");
-    try {
-      const body: Record<string, string> = {};
-      if (oauthClientId.trim()) body.client_id = oauthClientId.trim();
-      if (oauthClientSecret.trim()) body.client_secret = oauthClientSecret.trim();
-      await api("/v1/connectors/github/oauth", { method: "PUT", body: JSON.stringify(body) });
-      setOauthClientId("");
-      setOauthClientSecret("");
-      setConnectorsMsg("Saved GitHub OAuth App — you can Connect with GitHub now");
-      await refresh();
-    } catch (e: any) {
-      setConnectorsMsg(String(e.message || e));
-    } finally {
-      setConnectorsBusy(false);
-    }
-  }
-
-  async function connectGithubOAuth() {
-    setConnectorsBusy(true);
-    setConnectorsMsg("");
-    try {
-      const owner = (connectorConfigDrafts.github || {}).GITHUB_DEFAULT_OWNER || "";
-      const res = await api<{ authorize_url: string }>("/v1/connectors/github/oauth/start", {
-        method: "POST",
-        body: JSON.stringify({ default_owner: owner }),
-      });
-      window.location.href = res.authorize_url;
-    } catch (e: any) {
-      setConnectorsMsg(String(e.message || e));
       setConnectorsBusy(false);
     }
   }
@@ -703,6 +749,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setSelectedId,
     selected,
     error,
+    connectionIssue,
+    workspaceWarnings,
     setError,
     refreshing,
     busy,
@@ -741,19 +789,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     connectorConfigDrafts,
     expandedConnector,
     setExpandedConnector,
-    oauthClientId,
-    setOauthClientId,
-    oauthClientSecret,
-    setOauthClientSecret,
     saveMcpConnectors,
     reloadMcpConnectors,
     enableAppConnector,
     disableAppConnector,
-    saveGithubOauthApp,
-    connectGithubOAuth,
     patchConnectorSecret,
     patchConnectorConfig,
     llmSettings,
+    openrouterKeyDraft,
+    setOpenrouterKeyDraft,
+    connectOpenrouter,
+    disconnectOpenrouter,
     openaiKeyDraft,
     setOpenaiKeyDraft,
     anthropicKeyDraft,

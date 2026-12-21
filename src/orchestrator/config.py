@@ -11,6 +11,13 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     anthropic_api_key: str = ""
+    openrouter_api_key: str = ""
+    openrouter_supervisor_model: str = "openrouter/free"
+    openrouter_specialist_model: str = "openrouter/free"
+    openrouter_free_only: bool = True
+    openrouter_request_timeout: float = 45
+    # auto keeps legacy provider behavior; OpenRouter defaults to no embeddings.
+    embedding_provider: str = "auto"  # auto | none | ollama | openai
     supervisor_model: str = "qwen2.5:7b"
     specialist_model: str = "qwen2.5:3b"
     embed_model: str = "nomic-embed-text"
