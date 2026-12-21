@@ -48,6 +48,57 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   return res.json();
 }
 
+/** Authenticated binary download (e.g. a rendered video) as an object URL. Caller revokes it. */
+export async function apiObjectUrl(path: string): Promise<string> {
+  const headers: Record<string, string> = { "X-Actor": getActor() };
+  const token = getApiToken();
+  if (token) headers["X-API-Key"] = token;
+  let res: Response;
+  try {
+    res = await fetch(`${API}${path}`, { headers });
+  } catch {
+    throw new ApiConnectionError();
+  }
+  if (!res.ok) throw new ApiHttpError(res.status, await res.text());
+  return URL.createObjectURL(await res.blob());
+}
+
+export type StudioScene = {
+  kind: string;
+  kicker: string;
+  headline: string;
+  highlight: string;
+  body: string;
+  items: string[];
+  stat: string;
+  voiceover: string;
+};
+
+export type Reel = {
+  id: string;
+  prompt: string;
+  style: string;
+  parent_id: string;
+  revision_note: string;
+  status: string;
+  stage_detail: string;
+  error: string;
+  storyboard: null | { title: string; cta_keyword: string; caption: string; hashtags: string[]; scenes: StudioScene[] };
+  duration_sec: number;
+  voice: string;
+  scene_builder: string;
+  builder_notes: string;
+  agent_cost_usd: number;
+  video_path: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StudioDoctor = {
+  render_ready: boolean;
+  checks: Record<string, { ok: boolean; detail: string; fix: string; optional?: boolean }>;
+};
+
 export type Task = {
   execution_mode?: "auto" | "chat" | "work";
   execution_path?: "chat" | "work" | "";

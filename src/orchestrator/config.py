@@ -71,10 +71,31 @@ class Settings(BaseSettings):
     workspace_dir: Path = Path("./data/workspace")
     chroma_dir: Path = Path("./data/chroma")
 
+    # Studio: code-made short video (see docs/STUDIO_PLAN.md)
+    studio_dir: Path = Path("./data/studio")
+    # Command that runs the HyperFrames CLI; split on spaces.
+    hyperframes_cmd: str = "npx --yes hyperframes@0.10.57"
+    # Optional overrides passed to HyperFrames (installed Chrome, ffmpeg/ffprobe binaries)
+    hyperframes_browser_path: str = ""
+    hyperframes_ffmpeg_path: str = ""
+    hyperframes_ffprobe_path: str = ""
+    studio_render_quality: str = "draft"  # draft | looks | delivery
+    studio_render_timeout_sec: int = 900
+    # Voice: auto (macOS say if present, else silent) | say | none
+    studio_voice: str = "auto"
+    studio_say_voice: str = "Samantha"
+    studio_say_rate: int = 190
+    # Scene builder: template | agent_sdk | auto (agent_sdk when an Anthropic key is set)
+    studio_scene_builder: str = "auto"
+    studio_agent_model: str = ""
+    studio_agent_max_turns: int = 40
+    studio_agent_max_budget_usd: float = 2.0
+
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.chroma_dir.mkdir(parents=True, exist_ok=True)
+        self.studio_dir.mkdir(parents=True, exist_ok=True)
 
     def resolve_chat_model(self, role: str = "supervisor") -> str:
         provider = (self.llm_provider or "ollama").lower()

@@ -98,6 +98,22 @@ npm run dev
 
 The host UI runs at http://localhost:5173. Align `FRONTEND_PUBLIC_URL` with the actual browser origin for OAuth. Avoid running full Compose API/worker/UI services alongside host processes on the same ports.
 
+## Studio (code-made reels)
+
+Studio turns a prompt into a vertical MP4: storyboard (configured model) → voiceover → HyperFrames composition → render → review. See the [Studio plan](STUDIO_PLAN.md).
+
+Prerequisites on the machine that runs the **worker**:
+
+- Node.js 22.19+ (provides `npx`, which runs the pinned HyperFrames CLI).
+- FFmpeg including `ffprobe` on `PATH`, or `HYPERFRAMES_FFMPEG_PATH` / `HYPERFRAMES_FFPROBE_PATH`.
+- Google Chrome is used if installed; otherwise HyperFrames downloads a browser on first render.
+- Voice: macOS `say` by default; elsewhere reels render silent with captions (`STUDIO_VOICE`).
+- Optional: an Anthropic API key (Settings or `ANTHROPIC_API_KEY`) turns on the Claude Agent SDK scene builder. The agent may only edit files in the reel's folder and run HyperFrames check/snapshot commands; if it fails or leaves `check` failing, the template version is kept. `STUDIO_AGENT_MAX_BUDGET_USD` caps spend per reel.
+
+`GET /v1/studio/doctor` (and the banner on the Studio page) lists anything missing. Reel projects and renders are written under `data/studio/<reel id>/`.
+
+On macOS and Windows the worker now defaults to Celery's threads pool, because the default prefork pool fails with Python's `spawn` start method. `--pool` still overrides it.
+
 ## Windows PowerShell
 
 From the repository root:

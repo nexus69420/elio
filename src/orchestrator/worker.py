@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 
 from celery import Celery
 
@@ -22,6 +23,10 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_acks_late=True,
 )
+if sys.platform in {"darwin", "win32"}:
+    # Python uses the "spawn" start method here, which breaks Celery's prefork
+    # pool ("not enough values to unpack"). Threads work; --pool still overrides.
+    celery_app.conf.worker_pool = "threads"
 
 
 @celery_app.task(name="orchestrator.run_task", bind=True)
@@ -29,3 +34,11 @@ def run_task_job(self, task_id: str, prompt: str, force_hitl: bool = True, prese
     from orchestrator.graph.workflow import run_task
 
     return asyncio.run(run_task(task_id, prompt, force_hitl=force_hitl, preset_id=preset_id or None))
+
+
+@celery_app.task(name="studio.produce_reel", bind=True)
+def produce_reel_job(self, reel_id: str) -> dict:
+    from orchestrator.studio.pipeline import produce_reel
+
+    reel = asyncio.run(produce_reel(reel_id))
+    return {"id": reel.id, "status": reel.status.value}
