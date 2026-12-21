@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -87,8 +87,37 @@ class Reel(BaseModel):
     builder_notes: str = ""
     agent_cost_usd: float = 0.0
     video_path: str = ""
+    review: dict[str, Any] = Field(default_factory=dict)  # Reviewer: {"score", "notes", "checks"}
+    posts: list["Post"] = Field(default_factory=list)
     created_at: str = Field(default_factory=utc_now)
     updated_at: str = Field(default_factory=utc_now)
+
+
+class Post(BaseModel):
+    """One publish of a reel to one platform."""
+    id: str = Field(default_factory=lambda: f"post_{uuid.uuid4().hex[:10]}")
+    platform: str  # youtube | instagram
+    status: str = "scheduled"  # scheduled | posting | posted | failed | canceled
+    scheduled_at: str = ""  # ISO UTC; empty = as soon as possible
+    title: str = ""
+    caption: str = ""
+    privacy: str = ""  # youtube only
+    remote_id: str = ""
+    url: str = ""
+    error: str = ""
+    created_at: str = Field(default_factory=utc_now)
+    updated_at: str = Field(default_factory=utc_now)
+
+
+class PublishRequest(BaseModel):
+    platforms: list[str] = Field(min_length=1)
+    scheduled_at: str = ""  # ISO 8601; empty = now
+    title: str = Field(default="", max_length=100)
+    caption: str = Field(default="", max_length=2200)
+    youtube_privacy: str = ""  # private | unlisted | public
+
+
+Reel.model_rebuild()
 
 
 class ReelCreate(BaseModel):

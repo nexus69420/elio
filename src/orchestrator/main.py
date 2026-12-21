@@ -97,6 +97,32 @@ async def health():
     }
 
 
+@app.get("/oauth/social/{platform}/callback")
+async def social_oauth_callback(
+    platform: str,
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
+    error_description: Optional[str] = Query(default=None),
+):
+    """Browser return from Google (YouTube) or Facebook (Instagram) sign-in; no API token on this hop."""
+    from urllib.parse import quote
+
+    from orchestrator.studio import social
+
+    frontend = settings.frontend_public_url.rstrip("/")
+    if platform not in social.PLATFORMS:
+        return HTMLResponse("Unknown sign-in", status_code=404)
+    if error or not code or not state:
+        reason = (error_description or error or "Sign-in was canceled")[:180]
+        return RedirectResponse(f"{frontend}/?connected={platform}&error={quote(reason)}")
+    try:
+        await social.finish(platform, code, state)
+    except Exception as exc:  # noqa: BLE001 - our own messages only; tokens are never in them
+        return RedirectResponse(f"{frontend}/?connected={platform}&error={quote(str(exc)[:180])}")
+    return RedirectResponse(f"{frontend}/?connected={platform}")
+
+
 @app.get("/oauth/openrouter/callback")
 async def openrouter_callback(code: Optional[str] = None, state: Optional[str] = None):
     from orchestrator.openrouter_auth import finish_callback

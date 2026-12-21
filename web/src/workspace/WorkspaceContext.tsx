@@ -28,7 +28,7 @@ import {
 } from "../api";
 import { Intensity, resolveTaskOptions } from "../lib/intensity";
 
-export type Page = "chat" | "studio" | "tasks" | "connections" | "agents" | "settings";
+export type Page = "home" | "chat" | "studio" | "tasks" | "connections" | "agents" | "settings";
 
 const RUNNING = ["queued", "planning", "executing", "reviewing", "synthesizing"] as const;
 
@@ -131,7 +131,7 @@ export function useWorkspace() {
 }
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const [page, setPage] = useState<Page>("chat");
+  const [page, setPage] = useState<Page>("home");
   const [health, setHealth] = useState<Health | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -340,6 +340,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSettingsMsg(params.get("error") || "Connected to OpenRouter. Free-only mode is on.");
       window.history.replaceState({}, "", window.location.pathname);
       refresh();
+    } else if (params.get("connected") === "youtube" || params.get("connected") === "instagram") {
+      const which = params.get("connected") === "youtube" ? "YouTube" : "Instagram";
+      setPage("connections");
+      const err = params.get("error");
+      setConnectorsMsg(err ? `${which} sign-in failed: ${err}` : `Connected ${which}`);
+      window.history.replaceState({}, "", window.location.pathname);
     } else if (params.get("connected") === "github") {
       setPage("connections");
       setExpandedConnector("github");

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import wave
 from pathlib import Path
+from typing import Optional
 
 from orchestrator import config
 from orchestrator.studio.schemas import SceneTiming, Storyboard
@@ -21,6 +22,13 @@ WORDS_PER_SEC_SILENT = 2.7
 
 
 def resolve_provider() -> str:
+    from orchestrator.studio.crew import studio_crew
+
+    try:
+        if not studio_crew.active("narrator"):
+            return "none"
+    except Exception:  # noqa: BLE001 - crew settings unavailable (no Redis): fall back to env settings
+        pass
     choice = (config.settings.studio_voice or "auto").lower()
     has_say = bool(shutil.which("say") and shutil.which("afconvert"))
     if choice == "say":
@@ -36,10 +44,54 @@ def _words(text: str) -> list[str]:
     return [w for w in re.split(r"\s+", text.strip()) if w]
 
 
-def _say_to_wav(text: str, out: Path) -> None:
+_VOICES: Optional[set[str]] = None
+
+
+def available_voices() -> set[str]:
+    global _VOICES
+    if _VOICES is None:
+        try:
+            out = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=20).stdout
+            _VOICES = {m.group(1).strip() for m in re.finditer(r"^(.*?)\s+[a-z]{2,3}_[A-Z0-9]{2,3}\s+#", out, re.M)}
+        except (OSError, subprocess.SubprocessError):
+            _VOICES = set()
+    return _VOICES
+
+
+def pick_voice(style_id: str = "") -> tuple[str, int]:
+    """Narrator voice: Agents page setting, else the style's voice, else STUDIO_SAY_VOICE."""
+    from orchestrator.studio.crew import studio_crew
+    from orchestrator.studio.styles import get_style
+
+    s = config.settings
+    rate = s.studio_say_rate
+    chosen = ""
+    try:
+        narrator = studio_crew.get("narrator")["settings"]
+        chosen = (narrator.get("voice") or "").strip()
+        rate = int(narrator.get("rate") or rate)
+    except Exception:  # noqa: BLE001
+        pass
+    candidates = [chosen, (get_style(style_id).get("voice") or {}).get("say", ""), s.studio_say_voice]
+    voices = available_voices()
+    rate = max(120, min(rate, 300))
+    for name in candidates:
+        if not name:
+            continue
+        if not voices or name in voices:
+            return name, rate
+        # macOS often lists variants such as "Rishi (English (India))"; match on the base name.
+        variant = sorted(v for v in voices if v.startswith(f"{name} ("))
+        if variant:
+            return variant[0], rate
+    return s.studio_say_voice, rate
+
+
+def _say_to_wav(text: str, out: Path, voice_name: str = "", rate: int = 0) -> None:
     aiff = out.with_suffix(".aiff")
     s = config.settings
-    subprocess.run(["say", "-v", s.studio_say_voice, "-r", str(s.studio_say_rate), "-o", str(aiff), text],
+    subprocess.run(["say", "-v", voice_name or s.studio_say_voice, "-r", str(rate or s.studio_say_rate),
+                    "-o", str(aiff), text],
                    check=True, capture_output=True, timeout=120)
     subprocess.run(["afconvert", "-f", "WAVE", "-d", f"LEI16@{SAMPLE_RATE}", "-c", "1", str(aiff), str(out)],
                    check=True, capture_output=True, timeout=120)
@@ -63,9 +115,10 @@ def _word_times(words: list[str], start: float, speech: float) -> list[tuple[str
     return out
 
 
-def synthesize(board: Storyboard, project: Path) -> tuple[str, list[SceneTiming], float]:
+def synthesize(board: Storyboard, project: Path, style_id: str = "") -> tuple[str, list[SceneTiming], float]:
     """Write audio/voice.wav (if voiced) and return (provider, timings, total seconds)."""
     provider = resolve_provider()
+    voice_name, rate = pick_voice(style_id) if provider == "say" else ("", 0)
     audio_dir = project / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
     timings: list[SceneTiming] = []
@@ -75,7 +128,7 @@ def synthesize(board: Storyboard, project: Path) -> tuple[str, list[SceneTiming]
         words = _words(scene.voiceover or scene.headline)
         if provider == "say":
             clip = audio_dir / f"scene_{index:02d}.wav"
-            _say_to_wav(" ".join(words), clip)
+            _say_to_wav(" ".join(words), clip, voice_name, rate)
             speech = _wav_seconds(clip)
             clips.append(clip)
         else:
@@ -104,3 +157,16 @@ def _concat_with_padding(clips: list[Path], timings: list[SceneTiming], out: Pat
             body_frames = len(frames) // 2
             tail = max(int(timing.duration * SAMPLE_RATE) - lead - body_frames, 0)
             dst.writeframes(b"\x00\x00" * lead + frames + b"\x00\x00" * tail)
+
+
+def silent_timings(board: Storyboard, *, min_scene: float = MIN_SCENE_SEC) -> tuple[list[SceneTiming], float]:
+    """Scene and word timings at reading speed, with no audio."""
+    timings, cursor = [], 0.0
+    for scene in board.scenes:
+        words = _words(scene.voiceover or scene.headline)
+        speech = len(words) / WORDS_PER_SEC_SILENT
+        duration = round(max(min_scene, speech + SCENE_PAD_SEC), 3)
+        timings.append(SceneTiming(start=round(cursor, 3), duration=duration,
+                                   words=_word_times(words, cursor + 0.1, speech)))
+        cursor += duration
+    return timings, round(cursor, 3)

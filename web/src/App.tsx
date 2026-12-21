@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Filter,
+  Home,
   ListTodo,
   Moon,
   Plus,
@@ -18,6 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { statusTone, taskLabel } from "./api";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ChatPage } from "./pages/ChatPage";
+import { HomePage } from "./pages/HomePage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StudioPage } from "./pages/StudioPage";
@@ -165,6 +167,17 @@ function Sidebar({
       </div>
 
       <div className="sb-top">
+        <button
+          type="button"
+          className={`sb-nav ${page === "home" ? "on" : ""}`}
+          title="Home"
+          onClick={() => setPage("home")}
+        >
+          <span className="sb-ico-slot">
+            <Home size={ICON} strokeWidth={1.75} />
+          </span>
+          <span className="sb-label">Home</span>
+        </button>
         <button type="button" className="sb-nav" onClick={openNewChat} title="New chat">
           <span className="sb-ico-slot">
             <Plus size={ICON} strokeWidth={1.75} />
@@ -377,6 +390,7 @@ function Shell() {
         {page === "chat" && (
           <ChatPage inspectOpen={inspectOpen} onToggleInspect={() => setInspectOpen((v) => !v)} />
         )}
+        {page === "home" && <HomePage />}
         {page === "studio" && <StudioPage />}
         {page === "tasks" && <TasksPage />}
         {page === "connections" && <ConnectionsPage />}

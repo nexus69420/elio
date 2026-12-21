@@ -42,3 +42,11 @@ def produce_reel_job(self, reel_id: str) -> dict:
 
     reel = asyncio.run(produce_reel(reel_id))
     return {"id": reel.id, "status": reel.status.value}
+
+
+@celery_app.task(name="studio.publish_post")
+def publish_post_job(reel_id: str, post_id: str) -> str:
+    from orchestrator.studio.publishing import publish_post
+
+    post = asyncio.run(publish_post(reel_id, post_id))
+    return post.status if post else "missing"

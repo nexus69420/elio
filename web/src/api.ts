@@ -48,6 +48,16 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
   return res.json();
 }
 
+/** Authenticated text download (e.g. a style preview page for an iframe srcdoc). */
+export async function apiText(path: string): Promise<string> {
+  const headers: Record<string, string> = { "X-Actor": getActor() };
+  const token = getApiToken();
+  if (token) headers["X-API-Key"] = token;
+  const res = await fetch(`${API}${path}`, { headers });
+  if (!res.ok) throw new ApiHttpError(res.status, await res.text());
+  return res.text();
+}
+
 /** Authenticated binary download (e.g. a rendered video) as an object URL. Caller revokes it. */
 export async function apiObjectUrl(path: string): Promise<string> {
   const headers: Record<string, string> = { "X-Actor": getActor() };
@@ -90,8 +100,61 @@ export type Reel = {
   builder_notes: string;
   agent_cost_usd: number;
   video_path: string;
+  review?: { score?: number | null; notes?: string[]; checks?: Record<string, any>; critique?: boolean };
+  posts?: StudioPost[];
   created_at: string;
   updated_at: string;
+};
+
+export type StudioPost = {
+  id: string;
+  platform: "youtube" | "instagram" | string;
+  status: string;
+  scheduled_at: string;
+  title: string;
+  caption: string;
+  privacy: string;
+  url: string;
+  error: string;
+  updated_at: string;
+};
+
+export type StudioStyle = {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  sample_prompt: string;
+  accent: string;
+  bg: string;
+  voice: string;
+};
+
+export type CrewAgent = {
+  id: string;
+  name: string;
+  stage: string;
+  role: string;
+  status: "live" | "planned";
+  enabled: boolean;
+  required: boolean;
+  instructions: string;
+  default_instructions: string;
+  model: string;
+  settings: Record<string, any>;
+  customized: boolean;
+};
+
+export type SocialAccount = {
+  configured: boolean;
+  connected: boolean;
+  client_id: string;
+  client_secret: string;
+  account: { id?: string; name?: string; page?: string; avatar?: string };
+  connected_at: string;
+  redirect_uri: string;
+  setup: string[];
+  notes: string;
 };
 
 export type StudioDoctor = {

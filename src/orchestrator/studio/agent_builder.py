@@ -41,8 +41,10 @@ def agent_available() -> tuple[bool, str]:
 
 
 def wants_agent() -> bool:
+    from orchestrator.studio.crew import studio_crew
+
     choice = (config.settings.studio_scene_builder or "auto").lower()
-    if choice == "template":
+    if choice == "template" or not studio_crew.active("scene_builder"):
         return False
     available, detail = agent_available()
     if choice == "agent_sdk" and not available:
@@ -96,7 +98,11 @@ def make_permission_callback(project: Path, hf_argv: list[str]):
     return can_use_tool
 
 
-def build_prompt(reel: Reel, hf_cmd: str) -> str:
+def build_prompt(reel: Reel, hf_cmd: str, direction: str = "") -> str:
+    if not direction:
+        from orchestrator.studio.crew import SCENE_BUILDER_DIRECTION
+
+        direction = SCENE_BUILDER_DIRECTION
     return f"""You are the motion designer for a vertical short video (1080x1920) in this folder.
 Read CLAUDE.md, storyboard.json, timings.json, style.json and index.html first.
 
@@ -104,9 +110,7 @@ index.html is a working baseline made from a template. Turn it into a polished, 
 "{reel.style}" style:
 - Keep every scene's on-screen words, scene start/duration, the caption elements and their timings,
   and the <audio id="voice"> element exactly as they are.
-- Make each scene visually specific to what it says: inline SVG icons, UI-card mockups, simple charts or
-  diagrams, layered backgrounds, camera-like moves (scale/pan of a scene container), and transitions
-  between scenes. Something should move at least every second.
+{direction.strip()}
 - Use only inline HTML/CSS/SVG and the GSAP already loaded. No other network assets, no external fonts.
 - Keep all text inside the platforms' safe area described in CLAUDE.md (`check` warns with outside_safe_zone).
 
@@ -125,7 +129,11 @@ async def build_with_agent(project: Path, reel: Reel) -> dict[str, Any]:
 
     from orchestrator.studio import render as render_mod
 
+    from orchestrator.studio.crew import studio_crew
+
     s = config.settings
+    builder = studio_crew.get("scene_builder")
+    budget = float(builder["settings"].get("max_budget_usd") or s.studio_agent_max_budget_usd)
     hf_argv = render_mod.hyperframes_argv()
     hf_cmd = " ".join(hf_argv)
     index = project / "index.html"
@@ -141,8 +149,8 @@ async def build_with_agent(project: Path, reel: Reel) -> dict[str, Any]:
         can_use_tool=make_permission_callback(project, hf_argv),
         setting_sources=[],
         max_turns=s.studio_agent_max_turns,
-        max_budget_usd=s.studio_agent_max_budget_usd,
-        model=s.studio_agent_model or None,
+        max_budget_usd=max(0.1, min(budget, 20.0)),
+        model=builder["model"] or s.studio_agent_model or None,
         env=env,
     )
     notes: list[str] = []
@@ -150,7 +158,7 @@ async def build_with_agent(project: Path, reel: Reel) -> dict[str, Any]:
     error = ""
     try:
         async with asyncio.timeout(s.studio_render_timeout_sec):
-            async for message in query(prompt=_prompt_stream(build_prompt(reel, hf_cmd)), options=options):
+            async for message in query(prompt=_prompt_stream(build_prompt(reel, hf_cmd, builder["instructions"])), options=options):
                 if isinstance(message, AssistantMessage):
                     for block in message.content:
                         if isinstance(block, TextBlock) and block.text.strip():

@@ -1,8 +1,9 @@
+import { StudioCrew } from "../components/StudioCrew";
 import { Loader2, RefreshCw } from "lucide-react";
 import { PromptInput } from "../components/FormBits";
 import { useWorkspace } from "../workspace/WorkspaceContext";
 
-export function AgentsPage() {
+export function ChatAgentsSection() {
   const {
     agentsConfig,
     selectedAgentId,
@@ -25,10 +26,10 @@ export function AgentsPage() {
   } = useWorkspace();
 
   return (
-    <div className="page">
+    <div>
       <div className="topbar">
         <div>
-          <h2>Agents & packs</h2>
+          <h3>Chat assistants & packs</h3>
           <p>Personalities and workflow packs Elio can apply from chat.</p>
         </div>
         <div className="actions">
@@ -193,6 +194,18 @@ export function AgentsPage() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+export function AgentsPage() {
+  return (
+    <div className="page">
+      <StudioCrew />
+      <details className="legacy-section">
+        <summary>Chat assistants (from the original Elio chat)</summary>
+        <ChatAgentsSection />
+      </details>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clapperboard, RefreshCw, RotateCcw, Wand2, X } from "lucide-react";
-import { api, apiObjectUrl, preview, Reel, StudioDoctor } from "../api";
+import { Check, Clapperboard, RefreshCw, RotateCcw, Send, Wand2, X } from "lucide-react";
+import { api, apiObjectUrl, preview, Reel, SocialAccount, StudioDoctor, StudioStyle } from "../api";
+import { STUDIO_FOCUS_KEY } from "./HomePage";
+import { useWorkspace } from "../workspace/WorkspaceContext";
 
 const ACTIVE = ["queued", "scripting", "voicing", "building", "rendering"];
 
@@ -64,11 +66,127 @@ function ReelVideo({ reel }: { reel: Reel }) {
   return <video className="studio-video" src={url} controls playsInline />;
 }
 
+function postTone(status: string) {
+  if (status === "posted") return "good";
+  if (status === "failed") return "bad";
+  if (status === "canceled") return "muted";
+  return "warn";
+}
+
+function PublishPanel({ reel, busy, act }: { reel: Reel; busy: boolean; act: (path: string, body?: unknown) => Promise<Reel | undefined> }) {
+  const { setPage } = useWorkspace();
+  const [social, setSocial] = useState<Record<string, SocialAccount> | null>(null);
+  const [platforms, setPlatforms] = useState<string[]>([]);
+  const [when, setWhen] = useState("");
+  const [privacy, setPrivacy] = useState("");
+  useEffect(() => {
+    api<Record<string, SocialAccount>>("/v1/studio/social")
+      .then((v) => {
+        setSocial(v);
+        setPlatforms(Object.keys(v).filter((k) => v[k].connected));
+      })
+      .catch(() => setSocial(null));
+  }, [reel.id]);
+  const connected = social ? Object.keys(social).filter((k) => social[k].connected) : [];
+  const posts = reel.posts || [];
+
+  async function post() {
+    const body: Record<string, unknown> = { platforms };
+    if (when) body.scheduled_at = new Date(when).toISOString();
+    if (privacy) body.youtube_privacy = privacy;
+    await act(`/v1/studio/reels/${reel.id}/publish`, body);
+  }
+
+  return (
+    <div className="publish-box">
+      <div className="panel-head">
+        <h3>Post it</h3>
+      </div>
+      {social && !connected.length && (
+        <div className="muted">
+          No accounts connected yet.{" "}
+          <button type="button" className="link-btn" onClick={() => setPage("connections")}>
+            Connect YouTube or Instagram
+          </button>
+        </div>
+      )}
+      {connected.length > 0 && (
+        <>
+          <div className="publish-row">
+            {connected.map((k) => (
+              <label key={k} className="check">
+                <input
+                  type="checkbox"
+                  checked={platforms.includes(k)}
+                  onChange={(e) =>
+                    setPlatforms(e.target.checked ? [...platforms, k] : platforms.filter((p) => p !== k))
+                  }
+                />
+                <span>
+                  {k === "youtube" ? "YouTube Shorts" : "Instagram Reels"} · {social?.[k].account?.name}
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className="publish-row">
+            <label className="muted" htmlFor="post-when">When</label>
+            <input id="post-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+            {platforms.includes("youtube") && (
+              <select value={privacy} onChange={(e) => setPrivacy(e.target.value)} aria-label="YouTube visibility">
+                <option value="">YouTube: default visibility</option>
+                <option value="private">Private</option>
+                <option value="unlisted">Unlisted</option>
+                <option value="public">Public</option>
+              </select>
+            )}
+            <button type="button" className="btn btn-primary" disabled={busy || !platforms.length} onClick={post}>
+              <Send size={15} /> {when ? "Schedule" : "Post now"}
+            </button>
+          </div>
+        </>
+      )}
+      {posts.length > 0 && (
+        <div className="list">
+          {posts.map((p) => (
+            <div key={p.id} className="post-row">
+              <span>{p.platform === "youtube" ? "YouTube" : "Instagram"}</span>
+              <span className={`pill ${postTone(p.status)}`}>{p.status}</span>
+              <span className="muted">
+                {p.scheduled_at && p.status === "scheduled" ? `at ${new Date(p.scheduled_at).toLocaleString()}` : ""}
+              </span>
+              {p.url && (
+                <a href={p.url} target="_blank" rel="noreferrer">
+                  Open
+                </a>
+              )}
+              {(p.status === "scheduled" || p.status === "failed") && (
+                <button type="button" className="link-btn" onClick={() => act(`/v1/studio/reels/${reel.id}/posts/${p.id}/cancel`)}>
+                  Cancel
+                </button>
+              )}
+              {p.status === "failed" && (
+                <button type="button" className="link-btn" onClick={() => act(`/v1/studio/reels/${reel.id}/posts/${p.id}/retry`)}>
+                  Retry
+                </button>
+              )}
+              {p.error && <div className="muted post-error">{p.error}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function StudioPage() {
   const [reels, setReels] = useState<Reel[]>([]);
   const [doctor, setDoctor] = useState<StudioDoctor | null>(null);
-  const [styles, setStyles] = useState<{ id: string; name: string; description: string }[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [styles, setStyles] = useState<StudioStyle[]>([]);
+  const [selectedId, setSelectedId] = useState(() => {
+    const focus = sessionStorage.getItem(STUDIO_FOCUS_KEY) || "";
+    sessionStorage.removeItem(STUDIO_FOCUS_KEY);
+    return focus;
+  });
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState("kinetic");
   const [note, setNote] = useState("");
@@ -88,7 +206,7 @@ export function StudioPage() {
   useEffect(() => {
     load();
     api<StudioDoctor>("/v1/studio/doctor").then(setDoctor).catch(() => setDoctor(null));
-    api<{ id: string; name: string; description: string }[]>("/v1/studio/styles").then(setStyles).catch(() => {});
+    api<StudioStyle[]>("/v1/studio/styles").then(setStyles).catch(() => {});
   }, [load]);
 
   const anyActive = reels.some((r) => ACTIVE.includes(r.status));
@@ -154,7 +272,7 @@ export function StudioPage() {
         </div>
         <div className="studio-create-row">
           <select value={style} onChange={(e) => setStyle(e.target.value)} aria-label="Style">
-            {(styles.length ? styles : [{ id: "kinetic", name: "Kinetic type", description: "" }]).map((s) => (
+            {(styles.length ? styles : [{ id: "kinetic", name: "Kinetic type", description: "" } as StudioStyle]).map((s) => (
               <option key={s.id} value={s.id} title={s.description}>
                 {s.name}
               </option>
@@ -217,6 +335,26 @@ export function StudioPage() {
               {selected.agent_cost_usd > 0 && <span>agent cost: ${selected.agent_cost_usd.toFixed(2)}</span>}
             </div>
             {selected.builder_notes && <div className="muted">{selected.builder_notes}</div>}
+
+            {!!selected.review?.notes && (
+              <div className="review-box">
+                <strong>
+                  Reviewer
+                  {selected.review.score != null ? ` · ${selected.review.score}/10` : ""}
+                </strong>
+                {selected.review.notes.length ? (
+                  <ul>
+                    {selected.review.notes.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="muted">No problems found.</div>
+                )}
+              </div>
+            )}
+
+            {selected.status === "approved" && <PublishPanel reel={selected} busy={busy} act={act} />}
 
             {selected.status === "review" && (
               <div className="studio-actions">

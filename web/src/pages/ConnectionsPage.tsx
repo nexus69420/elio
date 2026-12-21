@@ -1,4 +1,5 @@
 import { GitHubConnect } from "../components/GitHubConnect";
+import { SocialAccounts } from "../components/SocialAccounts";
 import { RefreshCw } from "lucide-react";
 import { useWorkspace } from "../workspace/WorkspaceContext";
 
@@ -30,7 +31,7 @@ export function ConnectionsPage() {
       <div className="topbar">
         <div>
           <h2>Connections</h2>
-          <p>Wire the tools Elio can use. Writes pause for your approval in chat.</p>
+          <p>Where your reels get posted, plus the tools Elio's chat can use.</p>
         </div>
         <button className="btn btn-secondary" type="button" disabled={connectorsBusy} onClick={reloadMcpConnectors}>
           <RefreshCw size={15} /> Reload
@@ -47,6 +48,10 @@ export function ConnectionsPage() {
         </div>
       )}
 
+      <SocialAccounts />
+
+      <details className="legacy-section">
+        <summary>Tools for chat (GitHub, MCP and other apps from the original Elio)</summary>
       <div className="panel" style={{ marginBottom: 12 }}>
         <div className="panel-head">
           <h3>Apps</h3>
@@ -194,6 +199,7 @@ export function ConnectionsPage() {
           </button>
         </div>
       </div>
+      </details>
     </div>
   );
 }
