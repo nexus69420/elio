@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from orchestrator.api.routes import router
+from orchestrator.studio.api import media_router as studio_media_router
 from orchestrator.studio.api import router as studio_router
 from orchestrator.config import settings
 from orchestrator.db import init_db, ping_db
@@ -40,6 +41,7 @@ app.add_middleware(
 )
 app.include_router(router)
 app.include_router(studio_router)
+app.include_router(studio_media_router)
 
 
 @app.get("/oauth/github/callback")

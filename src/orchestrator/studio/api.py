@@ -2,16 +2,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from orchestrator.audit import audit_log
 from orchestrator.auth import require_actor
 from orchestrator.studio import composition, publishing, render, social
 from orchestrator.studio.crew import CrewUpdate, studio_crew
 from orchestrator.studio import store as store_mod
-from orchestrator.studio.schemas import ACTIVE_STATUSES, PublishRequest, Reel, ReelCreate, ReelRevise, ReelStatus
+from orchestrator.studio.schemas import (ACTIVE_STATUSES, VIDEO_MODES, Asset, Edit, PublishRequest, Reel,
+                                         ReelCreate, ReelRevise, ReelStatus)
 from orchestrator.studio.styles import STYLES, list_styles
 
 router = APIRouter(prefix="/v1/studio", dependencies=[Depends(require_actor)])
@@ -257,3 +261,326 @@ async def retry_post(reel_id: str, post_id: str, actor: str = Depends(require_ac
     _enqueue_post(reel, post)
     audit_log.record(actor=actor, action="studio.post.retry", resource_type="reel", resource_id=reel.id)
     return reel
+
+
+# ---------------------------------------------------------------- editor (your footage, voice, B-roll)
+
+MAX_UPLOAD_BYTES = 1024 * 1024 * 1024  # 1 GB per file
+
+
+def _save_upload(upload: UploadFile, folder: Path) -> Path:
+    from orchestrator.studio import media
+
+    name = Path(upload.filename or "upload").name.replace("/", "_")[:120] or "upload"
+    media.kind_for(name)  # rejects unsupported types early
+    folder.mkdir(parents=True, exist_ok=True)
+    dst = folder / name
+    size = 0
+    with dst.open("wb") as out:
+        while chunk := upload.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_UPLOAD_BYTES:
+                out.close()
+                dst.unlink(missing_ok=True)
+                raise HTTPException(413, "Files up to 1 GB.")
+            out.write(chunk)
+    return dst
+
+
+def _enqueue_ingest(reel: Reel) -> None:
+    from orchestrator.worker import ingest_edit_job
+
+    ingest_edit_job.delay(reel.id)
+
+
+@router.post("/projects", response_model=Reel)
+async def create_project(
+    mode: str = Form(...),
+    style: str = Form("kinetic"),
+    prompt: str = Form(""),
+    language: str = Form(""),
+    file: Optional[UploadFile] = File(None),
+    broll: list[UploadFile] = File(default=[]),
+    music: Optional[UploadFile] = File(None),
+    actor: str = Depends(require_actor),
+) -> Reel:
+    """Start any kind of video: your talking head, a voice recording, a prompt, or a prompt plus B-roll."""
+    from orchestrator.studio import media
+
+    if mode not in VIDEO_MODES:
+        raise HTTPException(422, f"mode must be one of {', '.join(VIDEO_MODES)}")
+    if style not in STYLES:
+        raise HTTPException(422, "Unknown style")
+    if mode == "faceless":
+        if len(prompt.strip()) < 3:
+            raise HTTPException(422, "Describe the video")
+        reel = store_mod.reel_store.save(Reel(prompt=prompt.strip(), style=style))
+        audit_log.record(actor=actor, action="studio.reel.create", resource_type="reel", resource_id=reel.id)
+        _enqueue(reel)
+        return reel
+    if mode in ("talking_head", "voiceover") and file is None:
+        raise HTTPException(422, "Upload your video or voice recording")
+    if mode == "broll" and len(prompt.strip()) < 3:
+        raise HTTPException(422, "Describe the story the B-roll should tell")
+    title = prompt.strip() or Path(file.filename or "My video").stem if file else prompt.strip()
+    reel = Reel(prompt=(title or "My video")[:4000], style=style, mode=mode,
+                status=ReelStatus.ingesting, stage_detail="Uploading")
+    reel.edit = Edit(language=language.strip()[:8])
+    project = store_mod.project_dir(reel.id)
+    uploads = project / "uploads"
+    try:
+        if file is not None:
+            kind = media.kind_for(file.filename or "")
+            if mode == "talking_head" and kind != "video":
+                raise HTTPException(422, "Upload a video for a talking-head edit (or choose Voiceover).")
+            if mode == "voiceover" and kind == "image":
+                raise HTTPException(422, "Upload a voice recording or a video with sound.")
+            raw = await run_in_threadpool(_save_upload, file, uploads)
+            reel.assets.append(Asset(kind="video" if mode == "talking_head" else "audio", role="source",
+                                     name=raw.name, path=f"uploads/{raw.name}"))
+        for item in broll:
+            raw = await run_in_threadpool(_save_upload, item, uploads)
+            reel.assets.append(Asset(kind=media.kind_for(raw.name), role="broll", name=raw.name,
+                                     path=f"uploads/{raw.name}"))
+        if music is not None:
+            raw = await run_in_threadpool(_save_upload, music, uploads)
+            reel.assets.append(Asset(kind="audio", role="music", name=raw.name, path=f"uploads/{raw.name}"))
+    except media.MediaError as exc:
+        raise HTTPException(422, str(exc)) from None
+    reel = store_mod.reel_store.save(reel)
+    audit_log.record(actor=actor, action="studio.project.create", resource_type="reel", resource_id=reel.id,
+                     detail={"mode": mode})
+    _enqueue_ingest(reel)
+    return reel
+
+
+def _editable(reel_id: str) -> Reel:
+    reel = _get(reel_id)
+    if reel.mode == "faceless" or reel.edit is None:
+        raise HTTPException(409, "This video was made from a prompt; use Revise instead")
+    if reel.status in ACTIVE_STATUSES:
+        raise HTTPException(409, "Wait for the current step to finish")
+    return reel
+
+
+def _touch(reel: Reel) -> Reel:
+    """Any change sends the video back to editing; the last render stays playable until a new one."""
+    if reel.status in (ReelStatus.review, ReelStatus.approved, ReelStatus.rejected, ReelStatus.failed):
+        reel.status = ReelStatus.editing
+        reel.stage_detail = "Edited since the last render"
+    return store_mod.reel_store.save(reel)
+
+
+class EditBody(BaseModel):
+    edit: Edit
+    style: str = ""
+
+
+@router.put("/reels/{reel_id}/edit", response_model=Reel)
+async def save_edit(reel_id: str, body: EditBody) -> Reel:
+    reel = _editable(reel_id)
+    if body.style:
+        if body.style not in STYLES:
+            raise HTTPException(422, "Unknown style")
+        reel.style = body.style
+    if len(body.edit.words) != len(reel.edit.words):
+        raise HTTPException(422, "The transcript can't change length; cut words instead")
+    ids = {a.id for a in reel.assets}
+    for line in body.edit.lines:
+        if line.broll and line.broll not in ids:
+            line.broll = ""
+    if body.edit.music and body.edit.music not in ids:
+        body.edit.music = ""
+    body.edit.source = reel.edit.source
+    reel.edit = body.edit
+    from orchestrator.studio import edit as edit_mod
+    from orchestrator.studio.editor_pipeline import source_duration
+
+    reel.duration_sec = edit_mod.build_timeline(reel.edit, source_duration(reel)).total
+    return _touch(reel)
+
+
+class AskBody(BaseModel):
+    note: str = Field(min_length=2, max_length=2000)
+
+
+@router.post("/reels/{reel_id}/edit/ask")
+async def ask_editor(reel_id: str, body: AskBody, actor: str = Depends(require_actor)) -> dict:
+    """The Editor agent applies a plain-words change."""
+    from orchestrator.studio import edit as edit_mod
+
+    reel = _editable(reel_id)
+    agent = studio_crew.get("editor")
+    try:
+        changed, summary = await edit_mod.apply_note(reel.edit, body.note, reel.assets, agent["instructions"],
+                                                     agent["model"])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except Exception as exc:  # noqa: BLE001 - model errors are shown to the creator
+        raise HTTPException(502, f"The Editor agent failed: {str(exc)[:300]}") from None
+    reel = _touch(reel)
+    audit_log.record(actor=actor, action="studio.edit.ask", resource_type="reel", resource_id=reel.id)
+    return {"reel": reel.model_dump(), "summary": summary, "changed": changed}
+
+
+@router.post("/reels/{reel_id}/edit/redirect", response_model=Reel)
+async def redirect_edit(reel_id: str) -> Reel:
+    """Ask the Director for a fresh storyboard (layouts, cards, camera) over the same cut."""
+    from orchestrator.studio import edit as edit_mod
+    from orchestrator.studio.styles import get_style
+
+    reel = _editable(reel_id)
+    director = studio_crew.get("director")
+    broll = [a for a in reel.assets if a.role == "broll"]
+    reel.edit.lines = await edit_mod.direct(reel.edit.words, reel.mode, broll, get_style(reel.style)["name"],
+                                            director["instructions"], director["model"])
+    return _touch(reel)
+
+
+@router.post("/reels/{reel_id}/assets", response_model=Reel)
+async def add_assets(reel_id: str, role: str = Form("broll"), files: list[UploadFile] = File(...)) -> Reel:
+    from orchestrator.studio import media
+    from orchestrator.studio.editor_pipeline import add_asset
+
+    if role not in ("broll", "music"):
+        raise HTTPException(422, "role must be broll or music")
+    reel = _editable(reel_id)
+    tmp = store_mod.project_dir(reel.id) / "uploads"
+    for item in files[:20]:
+        raw = await run_in_threadpool(_save_upload, item, tmp)
+        try:
+            asset = await run_in_threadpool(add_asset, reel, raw, raw.name, role)
+        except media.MediaError as exc:
+            raise HTTPException(422, f"{raw.name}: {exc}") from None
+        finally:
+            raw.unlink(missing_ok=True)
+        reel.assets.append(asset)
+        if role == "music" and not reel.edit.music:
+            reel.edit.music = asset.id
+    return _touch(reel)
+
+
+@router.delete("/reels/{reel_id}/assets/{asset_id}", response_model=Reel)
+async def delete_asset(reel_id: str, asset_id: str) -> Reel:
+    reel = _editable(reel_id)
+    asset = next((a for a in reel.assets if a.id == asset_id), None)
+    if asset is None or asset.role == "source":
+        raise HTTPException(404, "No such B-roll or music file")
+    reel.assets = [a for a in reel.assets if a.id != asset_id]
+    for line in reel.edit.lines:
+        if line.broll == asset_id:
+            line.broll = ""
+            if line.layout == "broll":
+                line.layout = "face" if reel.mode == "talking_head" else "explainer"
+    if reel.edit.music == asset_id:
+        reel.edit.music = ""
+    (store_mod.project_dir(reel.id) / asset.path).unlink(missing_ok=True)
+    return _touch(reel)
+
+
+class RenderBody(BaseModel):
+    quality: str = "prototype"  # prototype | final
+
+
+@router.post("/reels/{reel_id}/render", response_model=Reel)
+async def render_project(reel_id: str, body: RenderBody, actor: str = Depends(require_actor)) -> Reel:
+    from orchestrator.worker import render_edit_job
+
+    reel = _editable(reel_id)
+    quality = "final" if body.quality == "final" else "prototype"
+    reel.status, reel.stage_detail = ReelStatus.rendering, f"Queued: {quality}"
+    reel = store_mod.reel_store.save(reel)
+    render_edit_job.delay(reel.id, quality)
+    audit_log.record(actor=actor, action=f"studio.render.{quality}", resource_type="reel", resource_id=reel.id)
+    return reel
+
+
+@router.get("/reels/{reel_id}/media")
+async def reel_media(reel_id: str) -> dict:
+    """Base URL for the live preview and the project's files (signed per video, for iframes and <video>)."""
+    reel = _get(reel_id)
+    return {"base": f"/studio-media/{reel.id}/{reel.media_token}/"}
+
+
+@router.get("/reels/{reel_id}/timeline")
+async def reel_timeline(reel_id: str) -> dict:
+    """The edited video's timeline for the editor UI: lines, kept words and markers, in output seconds."""
+    from orchestrator.studio import edit as edit_mod
+    from orchestrator.studio.editor_pipeline import source_duration
+
+    reel = _get(reel_id)
+    if reel.edit is None:
+        return {"total": 0, "lines": [], "words": {}, "zooms": [], "cuts": 0}
+    tl = edit_mod.build_timeline(reel.edit, source_duration(reel))
+    lines = [{"id": ln.id, "n": n, "start": sp[0], "end": sp[1], "layout": ln.layout}
+             for n, (ln, sp) in enumerate(zip(reel.edit.lines, tl.line_spans)) if sp]
+    zooms = [tl.word_times[ln.zoom_word][0] for ln in reel.edit.lines
+             if ln.camera == "punch" and ln.zoom_word in tl.word_times]
+    removed = round(source_duration(reel) - tl.total, 2) if reel.mode != "broll" else 0
+    return {"total": tl.total, "lines": lines, "words": {str(k): v for k, v in tl.word_times.items()},
+            "zooms": zooms, "removed_sec": max(removed, 0), "segments": len(tl.segments)}
+
+
+@router.get("/layouts")
+async def studio_layouts() -> dict:
+    from orchestrator.studio.footage import GRADE_LABELS
+
+    return {
+        "layouts": [
+            {"id": "face", "letter": "A", "name": "Face", "hint": "You, full screen, with bold captions."},
+            {"id": "popin", "letter": "B", "name": "Face + pop-in", "hint": "You on screen, a card pops in."},
+            {"id": "split", "letter": "C", "name": "Split", "hint": "A card on top, you below."},
+            {"id": "pip", "letter": "D", "name": "Screen + you", "hint": "The visual fills the frame, you in the corner."},
+            {"id": "broll", "letter": "E", "name": "B-roll", "hint": "Cut away to your clip or photo; your voice keeps going."},
+            {"id": "explainer", "letter": "F", "name": "Explainer", "hint": "A full-screen animated card."},
+        ],
+        "grades": [{"id": k, "name": v} for k, v in GRADE_LABELS.items()],
+        "captions": [{"id": "bold", "name": "Bold"}, {"id": "boxed", "name": "Boxed (style colours)"},
+                     {"id": "karaoke", "name": "Word by word"}, {"id": "minimal", "name": "Minimal"},
+                     {"id": "none", "name": "Off"}],
+        "cameras": [{"id": "hold", "name": "Hold"}, {"id": "push", "name": "Slow push-in"},
+                    {"id": "pull", "name": "Pull out"}, {"id": "punch", "name": "Punch-in on a word"}],
+    }
+
+
+# Signed, unauthenticated: iframes and <video> elements cannot send the API key header. Each video has its
+# own random token, so a URL only opens that one project's files.
+media_router = APIRouter(prefix="/studio-media")
+
+
+@media_router.get("/{reel_id}/{token}/{path:path}")
+async def studio_media(reel_id: str, token: str, path: str):
+    from orchestrator.studio import footage
+    from orchestrator.studio.editor_pipeline import source_duration
+    from orchestrator.studio.media import ensure_sfx
+
+    reel = store_mod.reel_store.get(reel_id)
+    if reel is None or not token or token != reel.media_token:
+        raise HTTPException(404, "Not found")
+    root = store_mod.project_dir(reel.id)
+    if path == "preview.html":
+        if reel.edit is None or not reel.edit.words:
+            raise HTTPException(409, "Nothing to preview yet")
+        ensure_sfx(root / "sfx")
+        try:
+            page, _ = footage.build_footage_html(reel, source_duration=source_duration(reel), preview=True)
+        except ValueError as exc:
+            return HTMLResponse(f"<body style='background:#111;color:#ccc;font:16px sans-serif;padding:40px'>{exc}</body>")
+        return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+    if path == "thumb.jpg" and not (root / path).exists():
+        from orchestrator.studio import media
+        from orchestrator.studio.editor_pipeline import source_asset
+
+        src = source_asset(reel)
+        if src and src.kind == "video" and (root / src.path).exists():
+            try:
+                await run_in_threadpool(media.extract_frame, root / src.path, min(1.0, src.duration / 2),
+                                        root / "thumb.jpg", 360)
+            except media.MediaError:
+                pass
+    target = (root / path).resolve()
+    if root not in target.parents or not target.is_file():
+        raise HTTPException(404, "Not found")
+    if target.suffix.lower() in (".html", ".json", ".md"):
+        raise HTTPException(404, "Not found")
+    return FileResponse(target)

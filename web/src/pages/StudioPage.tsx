@@ -73,7 +73,7 @@ function postTone(status: string) {
   return "warn";
 }
 
-function PublishPanel({ reel, busy, act }: { reel: Reel; busy: boolean; act: (path: string, body?: unknown) => Promise<Reel | undefined> }) {
+export function PublishPanel({ reel, busy, act }: { reel: Reel; busy: boolean; act: (path: string, body?: unknown) => Promise<Reel | undefined> }) {
   const { setPage } = useWorkspace();
   const [social, setSocial] = useState<Record<string, SocialAccount> | null>(null);
   const [platforms, setPlatforms] = useState<string[]>([]);

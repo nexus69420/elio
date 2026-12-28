@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     studio_agent_model: str = ""
     studio_agent_max_turns: int = 40
     studio_agent_max_budget_usd: float = 2.0
+    # Editor: transcription model for uploaded footage/voice (faster-whisper: tiny | base | small | medium)
+    studio_whisper_model: str = "small"
+    # Final renders use this quality; prototypes use studio_render_quality
+    studio_final_quality: str = "looks"
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

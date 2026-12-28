@@ -26,10 +26,11 @@ def build_posts(reel: Reel, req: PublishRequest) -> list[Post]:
     board = reel.storyboard
     settings_ = studio_crew.get("publisher")["settings"]
     when = parse_when(req.scheduled_at)
-    tags = list(board.hashtags) if board else []
-    caption = req.caption.strip() or (
-        (board.caption if board else "") + ("\n\n" + " ".join(f"#{t}" for t in tags) if tags else ""))
-    title = req.title.strip() or (board.title if board else reel.prompt[:80])
+    kit = reel.post_kit or {}
+    tags = list(kit.get("hashtags") or (board.hashtags if board else []))
+    base_caption = kit.get("caption") or (board.caption if board else "")
+    caption = req.caption.strip() or (base_caption + ("\n\n" + " ".join(f"#{t}" for t in tags) if tags else ""))
+    title = req.title.strip() or kit.get("title") or (board.title if board else reel.prompt[:80])
     if settings_.get("add_shorts_tag", True) and "#shorts" not in title.lower():
         title = f"{title[:90]} #Shorts"
     posts = []
@@ -65,7 +66,7 @@ async def publish_post(reel_id: str, post_id: str) -> Post | None:
         video = Path(reel.video_path)
         if not video.is_file():
             raise social.SocialError("The rendered video file is missing.")
-        tags = list(reel.storyboard.hashtags) if reel.storyboard else []
+        tags = list((reel.post_kit or {}).get("hashtags") or (reel.storyboard.hashtags if reel.storyboard else []))
         result = await social.publish(post.platform, video, title=post.title, caption=post.caption,
                                       tags=tags, privacy=post.privacy or "private")
         post.status, post.remote_id, post.url = "posted", result["remote_id"], result["url"]

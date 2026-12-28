@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from enum import Enum
 from typing import Any, Optional
@@ -21,10 +22,20 @@ class ReelStatus(str, Enum):
     approved = "approved"
     rejected = "rejected"
     failed = "failed"
+    ingesting = "ingesting"  # footage/voice upload: normalising, transcribing, first cut, storyboard
+    editing = "editing"  # waiting for the creator in the editor (live preview, nothing rendered yet)
 
 
 ACTIVE_STATUSES = {ReelStatus.queued, ReelStatus.scripting, ReelStatus.voicing,
-                   ReelStatus.building, ReelStatus.rendering}
+                   ReelStatus.building, ReelStatus.rendering, ReelStatus.ingesting}
+
+# What the creator starts from. "faceless" is the original prompt-only pipeline; the others go through the editor.
+VIDEO_MODES = ("faceless", "talking_head", "voiceover", "broll")
+# Per-line framing in the editor.
+LAYOUTS = ("face", "popin", "split", "pip", "broll", "explainer")
+CAMERAS = ("hold", "push", "pull", "punch")
+GRADES = ("original", "clean", "punch", "warm", "cool", "film", "mono", "night")
+CAPTION_PRESETS = ("bold", "boxed", "minimal", "karaoke", "none")
 
 
 class Scene(BaseModel):
@@ -70,6 +81,85 @@ class SceneTiming(BaseModel):
     words: list[tuple[str, float, float]] = Field(default_factory=list)  # (word, start, end) absolute seconds
 
 
+class Asset(BaseModel):
+    """A file the creator brought: the main footage/voice, B-roll clips or photos, or music."""
+    id: str = Field(default_factory=lambda: f"as_{uuid.uuid4().hex[:8]}")
+    kind: str = "video"  # video | image | audio
+    role: str = "broll"  # source | broll | music
+    name: str = ""
+    path: str = ""  # relative to the reel's project folder
+    duration: float = 0.0
+    width: int = 0
+    height: int = 0
+    has_audio: bool = False
+
+
+class Word(BaseModel):
+    text: str
+    start: float
+    end: float
+    cut: bool = False  # cut by the creator (or the Cutter agent)
+    filler: bool = False  # um / uh ... (removed while Edit.cut_fillers is on)
+
+
+class Line(BaseModel):
+    """One storyboard line: a span of words with its own framing."""
+    id: str = Field(default_factory=lambda: f"ln_{uuid.uuid4().hex[:6]}")
+    first: int  # word index, inclusive
+    last: int  # word index, inclusive
+    layout: str = "face"
+    camera: str = "hold"
+    card: Optional[Scene] = None  # text for popin / split / pip / explainer
+    broll: str = ""  # asset id for layout=broll (or the panel of pip/split)
+    zoom_word: int = -1  # word index to punch in on
+    why: str = ""  # the director's one-line reason
+
+    @field_validator("layout")
+    @classmethod
+    def _layout(cls, value: str) -> str:
+        return value if value in LAYOUTS else "face"
+
+    @field_validator("camera")
+    @classmethod
+    def _camera(cls, value: str) -> str:
+        return value if value in CAMERAS else "hold"
+
+
+class Edit(BaseModel):
+    """The single source of truth for an edited video. The UI and the agents only change this;
+    the composition is rebuilt from it every time."""
+    source: str = ""  # asset id of the main footage or voice
+    language: str = ""
+    words: list[Word] = Field(default_factory=list)
+    lines: list[Line] = Field(default_factory=list)
+    max_pause: float = Field(default=0.35, ge=0.1, le=3.0)
+    cut_fillers: bool = True
+    grade: str = "clean"
+    caption: str = "bold"
+    caption_words: int = Field(default=3, ge=1, le=6)
+    accent: str = ""  # overrides the style's accent colour
+    music: str = ""  # asset id
+    music_volume: float = Field(default=0.14, ge=0.0, le=1.0)
+    sfx: bool = True
+    notes: list[str] = Field(default_factory=list)  # plain-words change requests applied so far
+
+    @field_validator("grade")
+    @classmethod
+    def _grade(cls, value: str) -> str:
+        return value if value in GRADES else "clean"
+
+    @field_validator("caption")
+    @classmethod
+    def _caption(cls, value: str) -> str:
+        return value if value in CAPTION_PRESETS else "bold"
+
+    @field_validator("accent")
+    @classmethod
+    def _accent(cls, value: str) -> str:
+        value = (value or "").strip()
+        return value if re.fullmatch(r"#[0-9a-fA-F]{6}", value) else ""
+
+
 class Reel(BaseModel):
     id: str = Field(default_factory=lambda: f"reel_{uuid.uuid4().hex[:12]}")
     prompt: str
@@ -89,6 +179,12 @@ class Reel(BaseModel):
     video_path: str = ""
     review: dict[str, Any] = Field(default_factory=dict)  # Reviewer: {"score", "notes", "checks"}
     posts: list["Post"] = Field(default_factory=list)
+    mode: str = "faceless"  # see VIDEO_MODES
+    edit: Optional[Edit] = None  # editor modes only
+    assets: list[Asset] = Field(default_factory=list)
+    quality: str = ""  # last render: prototype | final
+    post_kit: dict[str, Any] = Field(default_factory=dict)  # {"title", "caption", "hashtags", "covers"}
+    media_token: str = Field(default_factory=lambda: uuid.uuid4().hex)  # signs the live-preview media URLs
     created_at: str = Field(default_factory=utc_now)
     updated_at: str = Field(default_factory=utc_now)
 

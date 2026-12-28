@@ -44,6 +44,22 @@ def produce_reel_job(self, reel_id: str) -> dict:
     return {"id": reel.id, "status": reel.status.value}
 
 
+@celery_app.task(name="studio.ingest_edit", bind=True)
+def ingest_edit_job(self, reel_id: str) -> dict:
+    from orchestrator.studio.editor_pipeline import ingest
+
+    reel = asyncio.run(ingest(reel_id))
+    return {"id": reel.id, "status": reel.status.value}
+
+
+@celery_app.task(name="studio.render_edit", bind=True)
+def render_edit_job(self, reel_id: str, quality: str = "prototype") -> dict:
+    from orchestrator.studio.editor_pipeline import render_edit
+
+    reel = asyncio.run(render_edit(reel_id, quality))
+    return {"id": reel.id, "status": reel.status.value}
+
+
 @celery_app.task(name="studio.publish_post")
 def publish_post_job(reel_id: str, post_id: str) -> str:
     from orchestrator.studio.publishing import publish_post

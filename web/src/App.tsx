@@ -1,4 +1,4 @@
-import {
+import { Scissors,
   Bot,
   Clapperboard,
   ChevronDown,
@@ -20,6 +20,7 @@ import { statusTone, taskLabel } from "./api";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ChatPage } from "./pages/ChatPage";
 import { HomePage } from "./pages/HomePage";
+import { EditorPage } from "./pages/EditorPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StudioPage } from "./pages/StudioPage";
@@ -183,6 +184,17 @@ function Sidebar({
             <Plus size={ICON} strokeWidth={1.75} />
           </span>
           <span className="sb-label">New chat</span>
+        </button>
+        <button
+          type="button"
+          className={`sb-nav ${page === "editor" ? "on" : ""}`}
+          title="Editor"
+          onClick={() => setPage("editor")}
+        >
+          <span className="sb-ico-slot">
+            <Scissors size={ICON} strokeWidth={1.75} />
+          </span>
+          <span className="sb-label">Editor</span>
         </button>
         <button
           type="button"
@@ -391,6 +403,7 @@ function Shell() {
           <ChatPage inspectOpen={inspectOpen} onToggleInspect={() => setInspectOpen((v) => !v)} />
         )}
         {page === "home" && <HomePage />}
+        {page === "editor" && <EditorPage />}
         {page === "studio" && <StudioPage />}
         {page === "tasks" && <TasksPage />}
         {page === "connections" && <ConnectionsPage />}

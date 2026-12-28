@@ -107,10 +107,10 @@ def check(project: Path) -> tuple[bool, str]:
     return proc.returncode == 0, _tail(proc, 40)
 
 
-def render(project: Path, output: Path) -> Path:
+def render(project: Path, output: Path, quality: str = "") -> Path:
     s = config.settings
     output.parent.mkdir(parents=True, exist_ok=True)
-    proc = _run(["render", "-o", str(output), "-q", s.studio_render_quality], project,
+    proc = _run(["render", "-o", str(output), "-q", quality or s.studio_render_quality], project,
                 timeout=s.studio_render_timeout_sec)
     if proc.returncode != 0 or not output.exists():
         raise RenderError("Render failed:\n" + _tail(proc))

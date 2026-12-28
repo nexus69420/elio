@@ -282,7 +282,9 @@ def test_crew_edits_toggle_and_reset():
     from orchestrator.studio.storyboard import system_prompt
 
     ids = [a["id"] for a in studio_crew.list()]
-    assert ids[:3] == ["researcher", "scriptwriter", "director"]
+    faceless = [i for i in ids if i in ("researcher", "scriptwriter", "director")]
+    assert faceless == ["researcher", "scriptwriter", "director"]
+    assert {"transcriber", "cutter", "editor", "sound_designer", "packager"} <= set(ids)
     assert studio_crew.active("narrator") and not studio_crew.active("researcher")  # planned is never active
 
     studio_crew.update("scriptwriter", CrewUpdate(instructions="Always open with a question.", enabled=False))

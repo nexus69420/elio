@@ -73,6 +73,97 @@ export async function apiObjectUrl(path: string): Promise<string> {
   return URL.createObjectURL(await res.blob());
 }
 
+/** Multipart upload (files + fields). */
+export async function apiForm<T = any>(path: string, form: FormData, method = "POST"): Promise<T> {
+  const headers: Record<string, string> = { "X-Actor": getActor() };
+  const token = getApiToken();
+  if (token) headers["X-API-Key"] = token;
+  let res: Response;
+  try {
+    res = await fetch(`${API}${path}`, { method, body: form, headers });
+  } catch {
+    throw new ApiConnectionError();
+  }
+  if (!res.ok) throw new ApiHttpError(res.status, await res.text());
+  return res.json();
+}
+
+/** Human-readable message from an API error ("422 {detail}" -> detail). */
+export function errorText(e: any): string {
+  const raw = String(e?.message || e);
+  const m = raw.match(/^\d{3} (.*)$/s);
+  if (!m) return raw;
+  try {
+    const body = JSON.parse(m[1]);
+    if (typeof body.detail === "string") return body.detail;
+    if (Array.isArray(body.detail)) return body.detail.map((d: any) => d.msg).join("; ");
+  } catch {
+    /* not JSON */
+  }
+  return m[1];
+}
+
+export type VideoMode = "faceless" | "talking_head" | "voiceover" | "broll";
+export type LayoutId = "face" | "popin" | "split" | "pip" | "broll" | "explainer";
+
+export type StudioAsset = {
+  id: string;
+  kind: "video" | "image" | "audio";
+  role: "source" | "broll" | "music";
+  name: string;
+  path: string;
+  duration: number;
+  width: number;
+  height: number;
+};
+
+export type EditWord = { text: string; start: number; end: number; cut: boolean; filler: boolean };
+
+export type EditLine = {
+  id: string;
+  first: number;
+  last: number;
+  layout: LayoutId;
+  camera: "hold" | "push" | "pull" | "punch";
+  card: StudioScene | null;
+  broll: string;
+  zoom_word: number;
+  why: string;
+};
+
+export type StudioEdit = {
+  source: string;
+  language: string;
+  words: EditWord[];
+  lines: EditLine[];
+  max_pause: number;
+  cut_fillers: boolean;
+  grade: string;
+  caption: string;
+  caption_words: number;
+  accent: string;
+  music: string;
+  music_volume: number;
+  sfx: boolean;
+  notes: string[];
+};
+
+export type StudioTimeline = {
+  total: number;
+  lines: { id: string; n: number; start: number; end: number; layout: LayoutId }[];
+  words: Record<string, [number, number]>;
+  zooms: number[];
+  removed_sec: number;
+  segments: number;
+};
+
+export type StudioLayouts = {
+  layouts: { id: LayoutId; letter: string; name: string; hint: string }[];
+  grades: { id: string; name: string }[];
+  captions: { id: string; name: string }[];
+  cameras: { id: string; name: string }[];
+};
+
 export type StudioScene = {
   kind: string;
   kicker: string;
@@ -102,6 +193,11 @@ export type Reel = {
   video_path: string;
   review?: { score?: number | null; notes?: string[]; checks?: Record<string, any>; critique?: boolean };
   posts?: StudioPost[];
+  mode?: VideoMode;
+  edit?: StudioEdit | null;
+  assets?: StudioAsset[];
+  quality?: string;
+  post_kit?: { title?: string; caption?: string; hashtags?: string[]; covers?: string[] };
   created_at: string;
   updated_at: string;
 };
