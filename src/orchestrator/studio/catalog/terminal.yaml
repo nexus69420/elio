@@ -1,0 +1,28 @@
+id: terminal
+name: Terminal
+section: tutorial
+modes: [talking_head, voiceover, broll, faceless]
+footage: A clip or voice note about code or AI, plus screen recordings as B-roll
+fits: [code tips, AI tools, automation]
+rule: Show the thing on screen, with the speaker as a small narrator in the corner.
+shots:
+  opener: split
+  cycle: [pip, split, explainer, pip, face]
+  no_face_opener: explainer
+  no_face_cycle: [broll, explainer]
+  broll_every: 3
+  cameras: [hold, punch]
+moves:
+  - {when: line_start, do: card.type, secs: 0.6, ease: steps, note: "headlines type themselves out"}
+  - {when: "word:keyword", do: camera.punch, secs: 0.15, ease: power4.out, note: "punch in on the command or tool name"}
+  - {when: layout_change, do: sfx.tick, secs: 0.05, ease: none}
+pace: {shot: [2.0, 4.5], longest_shot: 8, longest_still: 3.5, max_pause: 0.35}
+captions: {preset: minimal, words: 3}
+sound: {layout_change: tick, card: tick, punch: tick, music_volume: 0.1}
+grade: cool
+never:
+  - made-up commands or screens
+  - code too small to read on a phone
+checks:
+  - every command shown is one the speaker actually said
+skin: terminal

@@ -13,7 +13,7 @@ from orchestrator.studio import store as store_mod
 from orchestrator.studio.crew import studio_crew
 from orchestrator.studio.review import _check_report
 from orchestrator.studio.schemas import Asset, Edit, Reel, ReelStatus
-from orchestrator.studio.styles import get_style
+from orchestrator.studio.recipes import get_recipe, pace_notes
 
 
 def _set(reel: Reel, status: ReelStatus, detail: str = "", **fields) -> Reel:
@@ -57,19 +57,44 @@ def add_asset(reel: Reel, upload: Path, filename: str, role: str) -> Asset:
     return asset
 
 
+def apply_recipe_defaults(edit: Edit, recipe, *, generated_voice: bool) -> None:
+    """The style's own numbers: caption look and size, grade, the longest pause kept, music level."""
+    if recipe is None:
+        return
+    edit.caption = recipe.captions.preset
+    edit.caption_words = recipe.captions.words
+    edit.grade = recipe.grade
+    edit.music_volume = recipe.sound.music_volume
+    if not generated_voice:
+        edit.max_pause = recipe.pace.max_pause
+
+
+def _crew_choice(agent: dict[str, Any], key: str) -> Any:
+    """A setting the creator changed on the Agents page (None when it is still the default)."""
+    from orchestrator.studio.crew import DEFAULT_CREW
+
+    default = next((a for a in DEFAULT_CREW if a["id"] == agent["id"]), {}).get("settings", {}).get(key)
+    value = agent["settings"].get(key)
+    return value if value is not None and value != default else None
+
+
 def _apply_crew_defaults(edit: Edit, *, generated_voice: bool) -> None:
-    """Starting settings come from the crew (Agents page): Cutter, Sound designer, Captioner."""
+    """The crew (Agents page) can switch the Cutter, Sound designer and Captioner off, and a setting the
+    creator changed there wins over the style recipe's number (see apply_recipe_defaults)."""
     cutter = studio_crew.get("cutter")
     if generated_voice or not cutter["enabled"]:
         edit.max_pause, edit.cut_fillers = 3.0, False
     else:
-        edit.max_pause = float(cutter["settings"].get("max_pause") or 0.35)
         edit.cut_fillers = bool(cutter["settings"].get("cut_fillers", True))
+        if (pause := _crew_choice(cutter, "max_pause")) is not None:
+            edit.max_pause = max(0.1, min(float(pause), 3.0))
     sound = studio_crew.get("sound_designer")
     edit.sfx = bool(sound["enabled"])
-    edit.music_volume = float(sound["settings"].get("music_volume") or 0.14)
+    if (volume := _crew_choice(sound, "music_volume")) is not None:
+        edit.music_volume = max(0.0, min(float(volume), 1.0))
     captioner = studio_crew.get("captioner")
-    edit.caption_words = max(1, min(int(captioner["settings"].get("words_per_caption") or 3), 6))
+    if (words := _crew_choice(captioner, "words_per_caption")) is not None:
+        edit.caption_words = max(1, min(int(words), 6))
     if not captioner["enabled"]:
         edit.caption = "none"
 
@@ -121,6 +146,7 @@ async def ingest(reel_id: str) -> Reel:
             reel = _set(reel, ReelStatus.ingesting, "Media ready", assets=ready)
         broll = [a for a in reel.assets if a.role == "broll"]
         music = next((a for a in reel.assets if a.role == "music"), None)
+        recipe = get_recipe(reel.style)
         if reel.mode == "broll":
             from orchestrator.studio import voice
             from orchestrator.studio.storyboard import write_storyboard
@@ -134,9 +160,11 @@ async def ingest(reel_id: str) -> Reel:
             if provider != "none":
                 assets.append(Asset(id="as_voice", kind="audio", role="source", name="Generated voice",
                                     path="audio/voice.wav", duration=total, has_audio=True))
-            for k, line in enumerate(lines):  # cut away to B-roll on every other line
-                if broll and k % 2 == 1:
-                    line.layout, line.broll, line.why = "broll", broll[(k // 2) % len(broll)].id, edit_mod.WHY["broll"]
+            b = 0
+            for k, line in enumerate(lines):  # the recipe decides when to cut away to B-roll
+                if edit_mod.layout_for(k, has_face=False, has_broll=bool(broll), shots=recipe.shots) == "broll":
+                    line.layout, line.broll, line.why = "broll", broll[b % len(broll)].id, edit_mod.WHY["broll"]
+                    b += 1
             edit = Edit(source="as_voice" if provider != "none" else "", words=words, lines=lines,
                         max_pause=3.0, cut_fillers=False, music=music.id if music else "")
             reel = _set(reel, ReelStatus.ingesting, "Building the first cut", assets=assets, voice=provider)
@@ -152,10 +180,11 @@ async def ingest(reel_id: str) -> Reel:
             edit_mod.mark_fillers(words)
             director = studio_crew.get("director")
             reel = _set(reel, ReelStatus.ingesting, "Director is storyboarding each line")
-            lines = await edit_mod.direct(words, reel.mode, broll, get_style(reel.style)["name"],
+            lines = await edit_mod.direct(words, reel.mode, broll, recipe,
                                           director["instructions"], director["model"])
             edit = Edit(source=src.id, language=detected, words=words, lines=lines,
                         music=music.id if music else "")
+        apply_recipe_defaults(edit, recipe, generated_voice=reel.mode == "broll")
         _apply_crew_defaults(edit, generated_voice=reel.mode == "broll")
         reel.edit = edit
         footage.write_footage_project(project, reel, source_duration=source_duration(reel))
@@ -163,6 +192,42 @@ async def ingest(reel_id: str) -> Reel:
         return _set(reel, ReelStatus.editing, "Ready to edit", edit=edit, duration_sec=tl.total, error="")
     except Exception as exc:  # noqa: BLE001
         return _set(reel, ReelStatus.failed, "", error=str(exc)[:2000])
+
+
+def planned_shots(edit: Edit, tl: edit_mod.Timeline) -> list[float]:
+    """Seconds between visual changes in the edit: a new layout, card, cutaway or camera move."""
+    shots: list[float] = []
+    prev = None
+    for line, span in zip(edit.lines, tl.line_spans):
+        if not span:
+            continue
+        key = (line.layout, line.camera, line.broll) if line.layout in ("face", "broll") and line.camera == "hold" \
+            else (line.id,)
+        if shots and key == prev:
+            shots[-1] += span[1] - span[0]
+        else:
+            shots.append(span[1] - span[0])
+        prev = key
+    return shots
+
+
+def pace_review(reel: Reel, video: Path, shots: list[float], *, has_speaker: bool) -> tuple[list[str], dict]:
+    """The reviewer's pace check against the style recipe: planned shot lengths, plus a scan of the render
+    for frozen stretches when no one is on camera."""
+    from orchestrator.studio import scan as scan_mod
+
+    recipe = get_recipe(reel.style)
+    if recipe is None:
+        return [], {}
+    found = None
+    if not has_speaker:
+        try:
+            found = scan_mod.scan(video)
+        except media.MediaError:
+            found = None
+    report = {"recipe": recipe.id, "shots": [round(s, 2) for s in shots],
+              "target": list(recipe.pace.shot), "scan": found.summary() if found else None}
+    return pace_notes(recipe, shots, found, has_speaker=has_speaker), report
 
 
 def edit_notes(reel: Reel, tl: edit_mod.Timeline) -> list[str]:
@@ -251,6 +316,9 @@ async def render_edit(reel_id: str, quality: str = "prototype") -> Reel:
         reel = _set(reel, ReelStatus.rendering, "Reviewer and packager are checking it", video_path=str(output),
                     duration_sec=tl.total)
         review: dict[str, Any] = {"score": None, "notes": edit_notes(reel, tl), "checks": {}, "critique": False}
+        pace, review["pace"] = pace_review(reel, output, planned_shots(reel.edit, tl),
+                                           has_speaker=reel.mode == "talking_head")
+        review["notes"] += pace
         if studio_crew.active("reviewer"):
             render.check(project)
             review["checks"] = _check_report(project)

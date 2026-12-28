@@ -24,6 +24,12 @@ const MODE_NAME: Record<string, string> = {
   talking_head: "Talking head", voiceover: "Voice to video", broll: "B-roll story", faceless: "Faceless",
 };
 const ACCENTS = ["", "#ff5a36", "#ffd400", "#39ff88", "#3aa0ff", "#b388ff", "#ff4fa3", "#ffffff"];
+const SECTION_ORDER = ["talking_head", "faceless", "story", "tutorial", "promo", "addon"];
+const TRIGGER_TEXT: Record<string, string> = {
+  first_line: "First line", last_line: "Last line", line_start: "Each line", line_end: "End of a line",
+  layout_change: "Layout change", card: "Each card", list: "Lists", punch: "Punch-in", number: "Numbers",
+  word: "On a word", beat: "On the beat",
+};
 const PREVIEW_W = 300;
 const SCALE = PREVIEW_W / 1080;
 const LAYOUT_COLOR: Record<LayoutId, string> = {
@@ -419,21 +425,51 @@ export function EditorPage() {
           {edit && step === "style" && (
             <div className="ed-section">
               <h3>Style</h3>
-              <p className="muted">Cards, captions and colours follow the style. Your footage stays as it is.</p>
-              <div className="ed-style-grid">
-                {styles.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`ed-style ${reel?.style === s.id ? "on" : ""}`}
-                    style={{ ["--accent" as any]: s.accent, background: s.bg }}
-                    onClick={() => persist(edit, s.id)}
-                  >
-                    <strong style={{ color: s.accent }}>{s.name}</strong>
-                    <span>{s.tagline}</span>
-                  </button>
-                ))}
-              </div>
+              <p className="muted">
+                A style is a look and a way of editing. Picking one changes the look now; use its editing to re-cut
+                your lines with its shot order, pace, captions and grade.
+              </p>
+              {SECTION_ORDER.filter((sec) => styles.some((s) => (s.recipe?.section || "talking_head") === sec)).map((sec) => (
+                <div key={sec} className="ed-style-section">
+                  <h4>{styles.find((s) => s.recipe?.section === sec)?.recipe?.section_name || sec}</h4>
+                  <div className="ed-style-grid">
+                    {styles.filter((s) => (s.recipe?.section || "talking_head") === sec).map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        className={`ed-style ${reel?.style === s.id ? "on" : ""}`}
+                        style={{ ["--accent" as any]: s.accent, background: s.bg }}
+                        onClick={() => persist(edit, s.id)}
+                      >
+                        <strong style={{ color: s.accent }}>{s.name}</strong>
+                        <span>{s.recipe?.rule || s.tagline}</span>
+                        {s.recipe && <em className="ed-pace">{s.recipe.pace.label} · {s.recipe.pace.shot[0]}–{s.recipe.pace.shot[1]}s shots</em>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {styleInfo?.recipe && (
+                <div className="ed-recipe">
+                  <div className="ed-head">
+                    <h4>How {styleInfo.name} edits</h4>
+                    <button type="button" className="btn btn-primary" onClick={() => post(`/v1/studio/reels/${reel!.id}/edit/redirect?style_too=true`)}>
+                      <Sparkles size={14} /> Use this style's editing
+                    </button>
+                  </div>
+                  <p className="ed-rule">{styleInfo.recipe.rule}</p>
+                  <ul className="ed-moves">
+                    {styleInfo.recipe.moves.map((m, i) => (
+                      <li key={i}>
+                        <b>{TRIGGER_TEXT[m.when.split(":")[0]] || m.when}{m.when.includes(":") ? ` (${m.when.split(":")[1]})` : ""}</b>
+                        <span>{m.note || m.do.replace(".", " ")}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {!!styleInfo.recipe.never.length && <p className="muted">Never: {styleInfo.recipe.never.join(" · ")}</p>}
+                  <p className="muted">Bring: {styleInfo.recipe.footage}</p>
+                </div>
+              )}
             </div>
           )}
 

@@ -64,6 +64,10 @@ async def produce_reel(reel_id: str) -> Reel:
             if builder == "template":  # the scene builder already ran `check` on its own version
                 render.check(project)
             notes = await review.review_reel(reel, project, reviewer["instructions"], reviewer["model"])
+            from orchestrator.studio.editor_pipeline import pace_review
+
+            pace, notes["pace"] = pace_review(reel, output, [tm.duration for tm in reel.timings], has_speaker=False)
+            notes["notes"] = notes.get("notes", []) + pace
         return _set(reel, ReelStatus.review, "Ready for your review", video_path=str(output), error="",
                     review=notes)
     except Exception as exc:  # noqa: BLE001

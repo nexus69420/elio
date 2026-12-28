@@ -1,0 +1,29 @@
+id: blueprint
+name: Blueprint
+section: faceless
+modes: [talking_head, voiceover, broll, faceless]
+footage: A voice note or talking-head clip about a tool, app or process
+fits: [app walkthroughs, productivity, SaaS explainers]
+rule: Every idea becomes a UI card, and the speaker steps aside to make room for it.
+shots:
+  opener: split
+  cycle: [pip, split, explainer, split, popin]
+  no_face_opener: explainer
+  no_face_cycle: [explainer, broll, explainer]
+  broll_every: 0
+  cameras: [hold, push]
+moves:
+  - {when: line_start, do: card.slide, secs: 0.3, ease: power3.out, note: "cards slide up like an app screen"}
+  - {when: "word:keyword", do: caption.pop, secs: 0.15, ease: back.out, note: "label boxes pop on the key term"}
+  - {when: number, do: card.pop, secs: 0.3, ease: back.out, note: "numbers get their own stat card"}
+  - {when: layout_change, do: sfx.pop, secs: 0.15, ease: none}
+pace: {shot: [1.2, 3.0], longest_shot: 5, longest_still: 2.5, max_pause: 0.3}
+captions: {preset: boxed, words: 2}
+sound: {layout_change: pop, card: pop, punch: none, music_volume: 0.12}
+grade: clean
+never:
+  - a full-face shot longer than one line
+  - more than four items on a card
+checks:
+  - every card can be read in the time it is on screen
+skin: blueprint

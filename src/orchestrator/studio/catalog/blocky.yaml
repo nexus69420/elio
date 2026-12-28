@@ -1,0 +1,28 @@
+id: blocky
+name: Blocky world
+section: story
+modes: [talking_head, voiceover, broll, faceless]
+footage: A playful voice note or clip, ideal for games and building
+fits: [gaming, kids, first builds, fun lists]
+rule: Every point drops in and bounces, like a new block landing.
+shots:
+  opener: explainer
+  cycle: [popin, explainer, face, explainer]
+  no_face_opener: explainer
+  no_face_cycle: [explainer, broll]
+  broll_every: 0
+  cameras: [punch, hold]
+moves:
+  - {when: line_start, do: card.drop, secs: 0.45, ease: back.out, note: "headline drops from above and bounces"}
+  - {when: "word:longest", do: camera.punch, secs: 0.15, ease: power4.out}
+  - {when: card, do: sfx.pop, secs: 0.15, ease: none}
+pace: {shot: [1.0, 2.6], longest_shot: 4.5, longest_still: 2.0, max_pause: 0.3}
+captions: {preset: boxed, words: 2}
+sound: {layout_change: pop, card: pop, punch: tick, music_volume: 0.16}
+grade: punch
+never:
+  - slow fades
+  - long text blocks
+checks:
+  - something lands at least every two seconds
+skin: blocky

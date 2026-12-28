@@ -1,0 +1,28 @@
+id: documentary
+name: Documentary
+section: story
+modes: [talking_head, voiceover, broll, faceless]
+footage: A true story told to camera or narrated, with archive photos or clips
+fits: [history, business stories, true crime, case studies]
+rule: Slow and certain, with long holds, slow push-ins and a cutaway on every fact.
+shots:
+  opener: face
+  cycle: [face, broll, face, broll, explainer]
+  no_face_opener: broll
+  no_face_cycle: [broll, explainer, broll]
+  broll_every: 0
+  cameras: [push, pull]
+moves:
+  - {when: line_start, do: camera.push, secs: 4.0, ease: sine.inOut, note: "every shot drifts slowly inward"}
+  - {when: number, do: card.fade, secs: 0.8, ease: sine.out, note: "dates and figures fade in as titles"}
+  - {when: line_start, do: layout.broll, secs: 0.8, ease: sine.inOut, note: "cut away when a fact is stated"}
+pace: {shot: [3.0, 6.0], longest_shot: 10, longest_still: 5.0, max_pause: 0.6}
+captions: {preset: minimal, words: 5}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.2}
+grade: film
+never:
+  - punch-ins or pops
+  - bright saturated colour
+checks:
+  - every title fades rather than pops
+skin: documentary

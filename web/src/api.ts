@@ -224,6 +224,24 @@ export type StudioStyle = {
   accent: string;
   bg: string;
   voice: string;
+  recipe?: StyleRecipe;
+};
+
+export type RecipeMove = { when: string; do: string; secs: number; ease: string; note: string };
+
+export type StyleRecipe = {
+  id: string;
+  section: string;
+  section_name: string;
+  modes: string[];
+  footage: string;
+  fits: string[];
+  rule: string;
+  pace: { shot: [number, number]; label: string };
+  moves: RecipeMove[];
+  never: string[];
+  captions: { preset: string; words: number };
+  grade: string;
 };
 
 export type CrewAgent = {

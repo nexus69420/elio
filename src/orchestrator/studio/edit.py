@@ -167,22 +167,40 @@ WHY = {
 }
 
 
-def plan_lines(words: list[Word], mode: str, broll: list[Asset]) -> list[Line]:
-    """Rule-based director, used without a model (and as the fallback for any bad model output)."""
+def layout_for(k: int, *, has_face: bool, has_broll: bool, shots=None) -> str:
+    """Layout of line k from a recipe's shot order (default: the Kinetic type order)."""
+    if shots is None:
+        from orchestrator.studio.recipes import Shots
+
+        shots = Shots()
+    if has_face:
+        layout = shots.opener if k == 0 else shots.cycle[(k - 1) % len(shots.cycle)]
+        if has_broll and shots.broll_every and k % shots.broll_every == shots.broll_every - 1:
+            layout = "broll"
+        if layout == "broll" and not has_broll:
+            layout = "face"
+    else:
+        layout = shots.no_face_opener if k == 0 else shots.no_face_cycle[k % len(shots.no_face_cycle)]
+        if layout == "broll" and not has_broll:
+            layout = "explainer"
+    return layout
+
+
+def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None) -> list[Line]:
+    """Rule-based director, used without a model (and as the fallback for any bad model output).
+
+    It follows the style recipe: its shot order, B-roll rhythm and camera moves.
+    """
     spans = split_lines(words)
     has_face = mode == "talking_head"
-    cycle = ["face", "split", "face", "explainer", "popin", "pip" if broll else "face"]
+    shots = recipe.shots if recipe is not None else None
+    cameras = shots.cameras if shots is not None else ["push", "punch", "hold"]
     lines: list[Line] = []
     b = 0
     for k, (first, last) in enumerate(spans):
         text = " ".join(w.text for w in words[first:last + 1])
-        if has_face:
-            layout = "popin" if k == 0 else cycle[(k - 1) % len(cycle)]
-            if broll and k % 4 == 3:
-                layout = "broll"
-        else:
-            layout = ("broll" if broll and k % 2 == 0 else "explainer") if k else "explainer"
-        camera = ["push", "punch", "hold"][k % 3] if layout in ("face", "popin") else "hold"
+        layout = layout_for(k, has_face=has_face, has_broll=bool(broll), shots=shots)
+        camera = cameras[k % len(cameras)] if layout in ("face", "popin") else "hold"
         span = list(range(first, last + 1))
         zoom = max(span, key=lambda i: len(_bare(words[i].text))) if camera == "punch" else -1
         asset = ""
@@ -226,16 +244,18 @@ Return only JSON: {"lines": [{"n": int, "layout": str, "camera": str, "card": {.
 "broll": str, "why": str}]}"""
 
 
-async def direct(words: list[Word], mode: str, broll: list[Asset], style_name: str = "",
+async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
                  instructions: str = "", model: str = "") -> list[Line]:
-    base = plan_lines(words, mode, broll)
+    base = plan_lines(words, mode, broll, recipe)
     client = llm_mod.llm_client
     if client.stub or not base:
         return base
     listing = "\n".join(f"{n}. [words {ln.first}-{ln.last}] {line_text(words, ln)}" for n, ln in enumerate(base))
     assets = ", ".join(f"{a.id} ({a.kind}: {a.name})" for a in broll) or "none"
-    user = (f"Speaker on camera: {'yes' if mode == 'talking_head' else 'no'}\nVisual style: {style_name}\n"
-            f"B-roll assets: {assets}\n\nLines:\n{listing}")
+    style = recipe.brief() if recipe is not None else "Style: Kinetic type."
+    user = (f"Speaker on camera: {'yes' if mode == 'talking_head' else 'no'}\n{style}\n"
+            f"B-roll assets: {assets}\n\nLines (the draft already follows the style; improve it, keep its rhythm):\n"
+            f"{listing}")
     try:
         parsed, _ = await client.chat_json(system=(instructions + "\n\n" if instructions else "") + DIRECTOR_SPEC,
                                            user=user, model=model or None, temperature=0.5, role="supervisor",

@@ -174,7 +174,16 @@ def get_style(style_id: str) -> dict[str, Any]:
 
 
 def list_styles() -> list[dict[str, Any]]:
-    return [{"id": key, "name": v["name"], "tagline": v.get("tagline", ""), "description": v["description"],
-             "sample_prompt": v.get("sample_prompt", ""), "accent": v["colors"]["accent"],
-             "bg": v["colors"]["bg1"], "voice": (v.get("voice") or {}).get("say", "")}
-            for key, v in STYLES.items()]
+    """Each style with its skin summary and its editing recipe (section, rule, pace, moves)."""
+    from orchestrator.studio.recipes import load_all
+
+    recipes = load_all()
+    out = []
+    for key, v in STYLES.items():
+        item = {"id": key, "name": v["name"], "tagline": v.get("tagline", ""), "description": v["description"],
+                "sample_prompt": v.get("sample_prompt", ""), "accent": v["colors"]["accent"],
+                "bg": v["colors"]["bg1"], "voice": (v.get("voice") or {}).get("say", "")}
+        if key in recipes:
+            item["recipe"] = recipes[key].public()
+        out.append(item)
+    return out

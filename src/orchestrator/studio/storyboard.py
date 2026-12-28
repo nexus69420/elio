@@ -7,6 +7,7 @@ from typing import Optional
 
 from orchestrator.llm import client as llm_mod
 from orchestrator.studio.schemas import Scene, Storyboard
+from orchestrator.studio.recipes import get_recipe
 from orchestrator.studio.styles import get_style
 
 JSON_SPEC = """Return only JSON:
@@ -30,6 +31,12 @@ def _user_prompt(brief: str, style: str, previous: Optional[Storyboard], note: s
     parts = [f"Brief: {brief.strip()}", f"Visual style: {style_info['name']} — {style_info['description']}"]
     if style_info.get("language_hint"):
         parts.append(f"Language and tone: {style_info['language_hint']}")
+    recipe = get_recipe(style)
+    if recipe is not None:
+        lo, hi = recipe.pace.shot
+        parts.append(f"Editing rule: {recipe.rule} Pace: one scene every {lo:g}-{hi:g} seconds of voiceover, "
+                     "so size each scene's voiceover to fit."
+                     + (" Never: " + "; ".join(recipe.never) + "." if recipe.never else ""))
     if previous is not None:
         parts.append("Previous storyboard (revise it, keep what the note does not change):\n"
                      + previous.model_dump_json())

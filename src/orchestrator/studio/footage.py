@@ -17,6 +17,7 @@ from orchestrator.studio.composition import (FPS, GSAP_SRC, HEIGHT, MIN_CAPTION_
 from orchestrator.studio.edit import Timeline, build_timeline, is_kept
 from orchestrator.studio.media import SFX
 from orchestrator.studio.schemas import Asset, Edit, Reel
+from orchestrator.studio.recipes import get_recipe
 from orchestrator.studio.styles import get_style
 
 GRADE_FILTERS = {
@@ -237,6 +238,10 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
 
     # --- sound
     audio: list[str] = []
+    sound = get_recipe(reel.style).sound  # which effect the style plays on which event
+    swap = {"whoosh": sound.layout_change, "pop": sound.card, "tick": sound.punch}
+    sfx = [(swap.get(name, name), at) for name, at in sfx]
+    sfx = [(name, at) for name, at in sfx if name != "none"]
     if edit.sfx:
         seen: list[float] = []
         for n, (name, at) in enumerate(sorted(sfx, key=lambda x: x[1])):

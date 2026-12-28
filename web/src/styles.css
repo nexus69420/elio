@@ -1396,3 +1396,12 @@ code, pre { font-family: var(--mono); }
 .ed-ask { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; position: relative; }
 .ed-ask input { flex: 1; border: 0 !important; background: transparent !important; outline: none; padding: 6px 2px !important; }
 .ed-toast { position: absolute; right: 12px; bottom: calc(100% + 8px); background: var(--elev); border: 1px solid var(--line); padding: 6px 10px; border-radius: 8px; font-size: 12.5px; }
+
+.ed-style-section h4 { margin: 14px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.ed-style .ed-pace { font-style: normal; font-size: 11px; opacity: 0.8; margin-top: auto; }
+.ed-recipe { margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--elev); }
+.ed-recipe h4 { margin: 0; font-size: 14px; }
+.ed-rule { font-size: 15px; font-weight: 600; margin: 8px 0; }
+.ed-moves { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.ed-moves li { display: grid; grid-template-columns: 150px 1fr; gap: 8px; }
+.ed-moves b { color: var(--muted); font-weight: 600; }

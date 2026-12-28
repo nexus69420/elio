@@ -424,16 +424,20 @@ async def ask_editor(reel_id: str, body: AskBody, actor: str = Depends(require_a
 
 
 @router.post("/reels/{reel_id}/edit/redirect", response_model=Reel)
-async def redirect_edit(reel_id: str) -> Reel:
+async def redirect_edit(reel_id: str, style_too: bool = False) -> Reel:
     """Ask the Director for a fresh storyboard (layouts, cards, camera) over the same cut."""
     from orchestrator.studio import edit as edit_mod
-    from orchestrator.studio.styles import get_style
+    from orchestrator.studio.editor_pipeline import apply_recipe_defaults
+    from orchestrator.studio.recipes import get_recipe
 
     reel = _editable(reel_id)
     director = studio_crew.get("director")
     broll = [a for a in reel.assets if a.role == "broll"]
-    reel.edit.lines = await edit_mod.direct(reel.edit.words, reel.mode, broll, get_style(reel.style)["name"],
+    recipe = get_recipe(reel.style)
+    reel.edit.lines = await edit_mod.direct(reel.edit.words, reel.mode, broll, recipe,
                                             director["instructions"], director["model"])
+    if style_too:  # "Use this style's editing": the look numbers follow the recipe as well
+        apply_recipe_defaults(reel.edit, recipe, generated_voice=reel.mode == "broll")
     return _touch(reel)
 
 

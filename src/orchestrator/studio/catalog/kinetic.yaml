@@ -1,0 +1,32 @@
+id: kinetic
+name: Kinetic type
+section: talking_head
+modes: [talking_head, voiceover, broll, faceless]
+footage: A talking-head clip, a voice note, or just an idea
+fits: [tutorials, tips, creator advice]
+rule: A card lands on every point, and the frame never sits still for long.
+shots:
+  opener: popin
+  cycle: [face, split, face, explainer, popin, pip]
+  no_face_opener: explainer
+  no_face_cycle: [broll, explainer]
+  broll_every: 4
+  cameras: [push, punch, hold]
+moves:
+  - {when: first_line, do: card.pop, secs: 0.35, ease: back.out, note: "the hook card arrives with the first word"}
+  - {when: line_start, do: camera.push, secs: 2.5, ease: sine.inOut, note: "slow push while the point is made"}
+  - {when: "word:longest", do: camera.punch, secs: 0.18, ease: power4.out, note: "snap in on the key word"}
+  - {when: layout_change, do: sfx.whoosh, secs: 0.3, ease: none}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up in the accent"}
+pace: {shot: [1.5, 4.0], longest_shot: 8, longest_still: 3.5, max_pause: 0.35}
+captions: {preset: bold, words: 3}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.14}
+grade: clean
+never:
+  - two cards on screen at once
+  - text over the eyes or mouth
+  - the same layout three lines in a row
+checks:
+  - every card appears on the word it names
+  - the point still lands with the sound off
+skin: kinetic
