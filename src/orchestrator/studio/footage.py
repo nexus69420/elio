@@ -6,12 +6,13 @@ camera moves scale #zoom, so the two never fight. Everything is deterministic fo
 """
 from __future__ import annotations
 
-import html
 import json
 import re
 from pathlib import Path
 from typing import Optional
 
+from orchestrator.studio.blocks import REGISTRY, Block, Ctx, Out, get_block
+from orchestrator.studio.blocks.base import esc as _esc, js as _js, late as _late
 from orchestrator.studio.composition import (FPS, GSAP_SRC, HEIGHT, MIN_CAPTION_SEC, WIDTH, _font_faces,
                                              _scene_inner, _word_tween)
 from orchestrator.studio.edit import Timeline, build_timeline, is_kept
@@ -38,31 +39,25 @@ CAM_SPLIT = {"x": 0, "y": 480, "scale": 1, "clipPath": "inset(480px 0px 480px 0p
 CAM_PIP = {"x": 716, "y": 300, "scale": 0.3, "clipPath": "inset(0px 0px 0px 0px round 120px)"}
 
 
-def _esc(text: str) -> str:
-    return html.escape(text or "", quote=True)
-
-
-def _js(obj: dict) -> str:
-    return json.dumps(obj)
-
-
-def _late(code: str) -> str:
-    """A fromTo that starts after 0 must not paint its "from" state at load (it would hide other lines)."""
-    return code.replace("}, {", "}, {immediateRender: false, ", 1)
+def resolve_layout(layout: str, ctx: Ctx) -> str:
+    """The frame block a line really gets: the chosen one if it can work here, else the nearest one that can."""
+    if layout not in REGISTRY or REGISTRY[layout].kind != "frame":
+        layout = "face"
+    if not ctx.has_face and not REGISTRY[layout].faceless:
+        layout = "explainer"
+    if REGISTRY[layout].usable(ctx):
+        return layout
+    if layout in ("broll", "popin", "split"):
+        return "face" if ctx.has_face else "explainer"
+    if ctx.card is not None:
+        return "explainer"
+    if ctx.broll is not None:
+        return "broll"
+    return "face" if ctx.has_face else "explainer"
 
 
 def _asset(reel: Reel, asset_id: str) -> Optional[Asset]:
     return next((a for a in reel.assets if a.id == asset_id), None)
-
-
-def _media_el(asset: Asset, start: float, dur: float, cls: str, el_id: str) -> str:
-    common = f'id="{el_id}" class="clip {cls}" data-start="{start:.3f}" data-duration="{dur:.3f}" data-track-index="3"'
-    if asset.kind == "video":
-        dur = min(dur, asset.duration or dur)
-        common = (f'id="{el_id}" class="clip {cls}" data-start="{start:.3f}" data-duration="{dur:.3f}" '
-                  f'data-track-index="3" data-media-start="0"')
-        return f'<video {common} src="{_esc(asset.path)}" muted playsinline></video>'
-    return f'<img {common} src="{_esc(asset.path)}" alt="" />'
 
 
 def _caption_groups(edit: Edit, tl: Timeline) -> list[tuple[list[tuple[str, float, float]], float]]:
@@ -125,27 +120,30 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
         tweens.append(f'tl.set("#cam", {_js({**CAM_FULL, "transformOrigin": "0px 0px"})}, 0);')
 
     prev_layout = ""
+    used: list[str] = []  # block ids on the page (their CSS goes in)
     for n, (line, span) in enumerate(zip(edit.lines, tl.line_spans)):
         if span is None:
             continue
         ls, le = span
         dur = le - ls
         oid = f"o{n}"
-        layout = line.layout
         broll = _asset(reel, line.broll) if line.broll else None
-        if layout == "broll" and broll is None:
-            layout = "explainer" if not has_face else "face"
-        if not has_face and layout not in ("broll", "explainer"):
-            layout = "explainer"
+        extra = [a for a in (_asset(reel, i) for i in line.media) if a is not None and a is not broll]
         card = line.card
-        inner = _scene_inner(card, "") if card is not None else ""
+        ctx = Ctx(oid=oid, ls=ls, le=le, line=line, card=card, inner=_scene_inner(card, "") if card else "",
+                  has_face=has_face, broll=broll, media=([broll] if broll else []) + extra, motion=motion,
+                  words=edit.words, word_times=tl.word_times)
+        layout = resolve_layout(line.layout, ctx)
+        block = get_block(layout)
+        if layout not in used:
+            used.append(layout)
 
         # re-frame the speaker for this line
         if has_face:
-            state = CAM_SPLIT if layout == "split" else CAM_PIP if layout == "pip" else CAM_FULL
+            state = {"split": CAM_SPLIT, "pip": CAM_PIP}.get(block.cam, CAM_FULL)
             ease = 0.0 if ls == 0 else 0.35
             tweens.append(f'tl.to("#cam", {_js({**state, "duration": ease, "ease": "power3.inOut"})}, {ls:.3f});')
-            if layout in ("face", "popin"):
+            if block.camera_moves:
                 if line.camera == "push":
                     tweens.append(f'tl.fromTo("#zoom", {{scale: 1}}, {{scale: 1.08, duration: {dur:.3f}, '
                                   f'ease: "none", immediateRender: false}}, {ls:.3f});')
@@ -164,49 +162,35 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
             else:
                 tweens.append(f'tl.set("#zoom", {{scale: 1}}, {ls:.3f});')
 
-        out_at = max(le - 0.3, ls + 0.2)
-        if layout == "popin" and card is not None:
-            over.append(f'<div id="{oid}" class="clip ov popin" data-start="{ls:.3f}" data-duration="{dur:.3f}" '
-                        f'data-track-index="4"><div class="scrim-top"></div><div class="glass">{inner}</div></div>')
-            tweens.append(f'tl.fromTo("#{oid} .glass", {{y: -50, opacity: 0, scale: 0.94}}, {{y: 0, opacity: 1, scale: 1, '
-                          f'duration: 0.45, ease: "back.out(1.7)", immediateRender: false}}, {ls + 0.05:.3f});')
-            tweens.append(f'tl.to("#{oid} .glass", {{opacity: 0, y: -24, duration: 0.25, ease: "power2.in"}}, {out_at:.3f});')
-            sfx.append(("pop", ls + 0.05))
-        elif layout == "split" and card is not None:
-            over.append(f'<div id="{oid}" class="clip ov split" data-start="{ls:.3f}" data-duration="{dur:.3f}" '
-                        f'data-track-index="4"><div class="panel-top"><div class="grid-lite"></div>'
-                        f'<div class="split-inner">{inner}</div></div></div>')
-            if ls > 0:  # the opening frame starts fully framed (it is also the thumbnail)
-                tweens.append(f'tl.fromTo("#{oid} .panel-top", {{yPercent: -100}}, {{yPercent: 0, duration: 0.4, '
-                              f'ease: "power3.out", immediateRender: false}}, {ls:.3f});')
-        elif layout == "pip":
-            if broll:  # the visual goes underneath the card text
-                under.append(_media_el(broll, ls, dur, "pip-media", f"{oid}m"))
-            scrim = '<div class="pip-scrim"></div>' if broll else ""
-            under.append(f'<div id="{oid}" class="clip ov pip{" has-media" if broll else ""}" data-start="{ls:.3f}" '
-                         f'data-duration="{dur:.3f}" data-track-index="2"><div class="grid-lite"></div>{scrim}'
-                         f'<div class="pip-inner">{inner}</div></div>')
-        elif layout == "broll" and broll is not None:
-            over.append(_media_el(broll, ls, dur, "broll-media", f"{oid}m"))
-            if broll.kind == "image":
-                tweens.append(f'tl.fromTo("#{oid}m", {{scale: 1.02}}, {{scale: 1.14, duration: {dur:.3f}, '
-                              f'ease: "none", immediateRender: false}}, {ls:.3f});')
-        elif layout == "explainer" and card is not None:
-            over.append(f'<div id="{oid}" class="clip ov explainer" data-start="{ls:.3f}" data-duration="{dur:.3f}" '
-                        f'data-track-index="4"><div class="grid-lite"></div><div class="glow"></div>'
-                        f'<div class="ex-inner">{inner}</div></div>')
-            tweens.append(f'tl.fromTo("#{oid} .glow", {{x: -120}}, {{x: 120, duration: {dur:.3f}, ease: "sine.inOut", '
-                          f'immediateRender: false}}, {ls:.3f});')
+        out = Out(under=under, over=over, tweens=tweens, sfx=sfx)
+        if block.usable(ctx):
+            block.render(ctx, out)
 
-        if card is not None and layout in ("popin", "split", "pip", "explainer"):
+        if card is not None and block.animates_card:
             for cls, code in (
                 ("kicker", f'tl.fromTo("#{oid} .kicker", {{y: 30, opacity: 0}}, {{y: 0, opacity: 1, duration: 0.3}}, {ls + 0.1:.3f});'),
                 ("w", _word_tween(motion, oid, ls + 0.05)),
                 ("stat", f'tl.fromTo("#{oid} .stat", {{opacity: 0, scale: 0.4}}, {{opacity: 1, scale: 1, duration: 0.5, ease: "back.out(2)"}}, {ls + 0.15:.3f});'),
                 ("item", f'tl.fromTo("#{oid} .item", {{opacity: 0, x: -40}}, {{opacity: 1, x: 0, duration: 0.3, stagger: 0.15}}, {ls + 0.4:.3f});'),
             ):
-                if re.search(rf'class="[^"]*\b{cls}\b', inner):
+                if re.search(rf'class="[^"]*\b{cls}\b', ctx.inner):
                     tweens.append(_late(code))
+
+        # hit blocks on this line's words
+        for h, hit in enumerate(line.hits):
+            if hit.word >= 0:  # a hit on a word the creator cut goes with it
+                word = hit.word if hit.word in tl.word_times else None
+            else:
+                word = next((i for i in range(line.first, line.last + 1) if i in tl.word_times), None)
+            if word is None:
+                continue
+            at = tl.word_times[word][0]
+            hb = get_block(hit.block)
+            if le - at < 0.3 or (hb.usable is not Block.usable and not hb.usable(ctx)):
+                continue
+            hb.fire(ctx, out, hid=f"{oid}h{h}", at=at, until=le, text=hit.text or edit.words[word].text)
+            if hit.block not in used:
+                used.append(hit.block)
 
         if layout != prev_layout and ls > 0.2:
             sfx.append(("whoosh", max(ls - 0.15, 0.0)))
@@ -259,7 +243,9 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
                      f'data-volume="{edit.music_volume:.2f}" data-fade-out="{min(1.0, length / 4):.2f}" '
                      f'data-track-index="7"></audio>')
 
-    cam = (f'<div id="cam"><div id="zoom">{"".join(media)}</div></div>' if has_face else "".join(media))
+    cam = (f'<div id="cam"><div id="kick"><div id="zoom">{"".join(media)}</div></div></div>' if has_face
+           else "".join(media))
+    block_css = "".join(REGISTRY[b].css for b in REGISTRY if b in used)
     cap_case = "uppercase" if edit.caption in ("bold", "karaoke") else "none"
     shim = PREVIEW_SHIM if preview else ""
     page = f"""<!doctype html>
@@ -276,7 +262,7 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
         --accent: {c["accent"]}; --accent-ink: {c.get("accent_ink", "#111111")};
         --card: {c["card"]}; --card-edge: {c["card_edge"]}; --card-ink: {c["card_ink"]};
         --font-display: {style["font_display"]}; --font-body: {style["font_body"]};
-        --cap-bg: {cap["bg"]}; --cap-ink: {cap["ink"]};
+        --cap-bg: {cap["bg"]}; --cap-ink: {cap["ink"]}; --grade: {grade};
       }}
       * {{ margin: 0; padding: 0; box-sizing: border-box; }}
       html, body {{ width: {WIDTH}px; height: {HEIGHT}px; overflow: hidden; background: #000; }}
@@ -285,41 +271,20 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
       .clip {{ position: absolute; inset: 0; }}
       #cam {{ position: absolute; left: 0; top: 0; width: {WIDTH}px; height: {HEIGHT}px; overflow: hidden; z-index: 2;
               will-change: transform; }}
+      #kick {{ position: absolute; inset: 0; transform-origin: 50% 45%; }}
       #zoom {{ position: absolute; inset: 0; transform-origin: 50% 40%; }}
       #zoom video {{ width: 100%; height: 100%; object-fit: cover; filter: {grade}; }}
-      .broll-media, .pip-media {{ width: 100%; height: 100%; object-fit: cover; filter: {grade}; }}
-      .broll-media {{ z-index: 3; }}
-      .pip-media {{ z-index: 0; }}
       .ov {{ z-index: 3; }}
-      .ov.pip {{ z-index: 1; background: radial-gradient(120% 80% at 30% 20%, var(--bg2), var(--bg1)); }}
-      .ov.pip.has-media {{ background: transparent; }}
-      .pip-scrim {{ position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0,0,0,0.78), rgba(0,0,0,0.25)); }}
+      .hit {{ z-index: 5; pointer-events: none; }}
       .grid-lite {{ position: absolute; inset: 0; opacity: 0.14;
                     background-image: linear-gradient(var(--muted) 1px, transparent 1px), linear-gradient(90deg, var(--muted) 1px, transparent 1px);
                     background-size: 72px 72px; }}
       .glow {{ position: absolute; left: 290px; top: 420px; width: 500px; height: 500px; border-radius: 50%;
                background: var(--accent); filter: blur(160px); opacity: 0.35; }}
-      .scrim-top {{ position: absolute; left: 0; right: 0; top: 0; height: 980px;
-                    background: linear-gradient(180deg, rgba(0,0,0,0.6), rgba(0,0,0,0)); }}
-      .glass {{ position: absolute; left: 120px; top: 300px; width: 660px; padding: 34px 36px; border-radius: 34px;
-                background: rgba(15,16,22,0.78); border: 2px solid rgba(255,255,255,0.14);
-                box-shadow: 0 30px 80px rgba(0,0,0,0.45); backdrop-filter: blur(22px); }}
-      .panel-top {{ position: absolute; left: 0; top: 0; width: {WIDTH}px; height: 960px; overflow: hidden;
-                    background: radial-gradient(120% 90% at 50% 30%, var(--bg2), var(--bg1));
-                    border-bottom: 6px solid var(--accent); }}
-      .split-inner {{ position: absolute; left: 120px; top: 300px; width: 768px; height: 600px;
-                      display: flex; align-items: center; justify-content: center; }}
-      .ov.explainer {{ background: radial-gradient(120% 80% at 50% 20%, var(--bg2), var(--bg1)); }}
-      .ex-inner {{ position: absolute; left: 120px; top: 300px; width: 660px; height: 740px;
-                   display: flex; align-items: center; justify-content: center; }}
-      .pip-inner {{ position: absolute; left: 120px; top: 300px; width: 560px; height: 760px;
-                    display: flex; align-items: center; }}
       .stack {{ display: flex; flex-direction: column; align-items: center; gap: 26px; text-align: center; width: 100%; }}
-      .pip-inner .stack {{ align-items: flex-start; text-align: left; }}
       .kicker {{ font: 800 28px var(--font-body); letter-spacing: 0.2em; color: var(--accent); text-transform: uppercase; }}
       .headline {{ font-family: var(--font-display); font-weight: 900; font-size: 76px; line-height: 1.05;
                    letter-spacing: -0.02em; color: var(--ink); text-wrap: balance; }}
-      .glass .headline {{ font-size: 64px; color: #ffffff; }}
       .w {{ display: inline-block; }}
       .hl {{ color: var(--accent); }}
       .headline .nohl {{ color: inherit; background: none; padding: 0; }}
@@ -343,6 +308,7 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
       .cap-boxed .cap-box {{ font-size: 50px; padding: 10px 22px; border-radius: 20px; background: var(--cap-bg); color: var(--cap-ink); }}
       .cap-minimal .cap-box {{ font: 700 44px var(--font-body); color: #ffffff; text-shadow: 0 2px 14px rgba(0,0,0,0.8); }}
       .cw {{ display: inline-block; }}
+      /* blocks on this page */{block_css}
     </style>
   </head>
   <body>

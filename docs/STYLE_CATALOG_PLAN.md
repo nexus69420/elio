@@ -1,6 +1,6 @@
 # Elio style catalogue: real editing styles, not AI slop
 
-Status: C1 built 2026-12-28 (recipes in `src/orchestrator/studio/catalog/`); C2–C6 proposed. Builds on `docs/EDITOR_PLAN.md` (the editor, its six layouts and the HyperFrames renderer).
+Status: C1 built 2026-12-28 (recipes in `src/orchestrator/studio/catalog/`); C2 built 2026-12-28 (blocks in `src/orchestrator/studio/blocks/`); C3–C6 proposed. Builds on `docs/EDITOR_PLAN.md` (the editor, its six layouts and the HyperFrames renderer).
 
 ## 1. The problem with "styles" today
 
@@ -129,7 +129,7 @@ This also makes the catalogue grow from the creator's own taste rather than a fi
 | # | Milestone | Done when |
 | --- | --- | --- |
 | C1 ✅ | Recipe format, loader and validator. The 7 current styles converted. Director reads recipes. Render scan joins the reviewer. | Old styles render the same; reviewer reports pace vs recipe. |
-| C2 | Blocks library v1: our six layouts plus 10 new blocks (cutout big word, picture wall, stack push, counter, chat reveal, beat cut…), each snapshot-tested. | Blocks render in 9:16 with 0 check errors. |
+| C2 ✅ | Blocks library v1: our six layouts plus 10 new blocks: frames (picture wall, chat reveal, bar chart, stack push, quote card, terminal typer) and hits on a word (big word, counter, beat flash, lower third). Recipes call them with `block.<id>` moves; golden HTML and real-frame snapshot tests. The big word has no background cutout yet, and no HyperFrames registry blocks are ported yet (both later). | Blocks render in 9:16 with 0 check errors. |
 | C3 | Style Lab: scan → contact sheet → draft recipe → test render → match score → save. | One of your saved reels becomes a working style whose render scans within its pace range. |
 | C4 | First 30 catalogue styles, about 5 per section. Sources: your 14 reels, MIT/Apache repos (re-authored, credited), each with an Elio-made example. | Catalogue page shows 30 playable styles. |
 | C5 | Catalogue UI with sections, filters, add-on stacking and My styles. | Pick a style, make a video, swap the skin to your brand in one click. |

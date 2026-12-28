@@ -31,8 +31,13 @@ ACTIVE_STATUSES = {ReelStatus.queued, ReelStatus.scripting, ReelStatus.voicing,
 
 # What the creator starts from. "faceless" is the original prompt-only pipeline; the others go through the editor.
 VIDEO_MODES = ("faceless", "talking_head", "voiceover", "broll")
-# Per-line framing in the editor.
-LAYOUTS = ("face", "popin", "split", "pip", "broll", "explainer")
+# Per-line framing in the editor: the frame blocks of the blocks library (studio/blocks). The first six are
+# the classic layouts; the rest are full-frame blocks that also work without a speaker on camera.
+CLASSIC_LAYOUTS = ("face", "popin", "split", "pip", "broll", "explainer")
+LAYOUTS = CLASSIC_LAYOUTS + ("wall", "chat", "bars", "stack", "quote", "typer")
+FACELESS_LAYOUTS = ("broll", "explainer", "wall", "chat", "bars", "stack", "quote", "typer")
+# Hit blocks: short effects fired on one spoken word, on top of the line's frame.
+HITS = ("bigword", "counter", "flash", "lowerthird")
 CAMERAS = ("hold", "push", "pull", "punch")
 GRADES = ("original", "clean", "punch", "warm", "cool", "film", "mono", "night")
 CAPTION_PRESETS = ("bold", "boxed", "minimal", "karaoke", "none")
@@ -102,6 +107,20 @@ class Word(BaseModel):
     filler: bool = False  # um / uh ... (removed while Edit.cut_fillers is on)
 
 
+class Hit(BaseModel):
+    """A hit block fired on one word of a line (big word, counter, flash, lower third)."""
+    block: str
+    word: int = -1  # word index it lands on (-1: the line's first kept word)
+    text: str = ""  # what it shows; empty = taken from the word
+
+    @field_validator("block")
+    @classmethod
+    def _block(cls, value: str) -> str:
+        if value not in HITS:
+            raise ValueError(f"unknown hit block {value!r}")
+        return value
+
+
 class Line(BaseModel):
     """One storyboard line: a span of words with its own framing."""
     id: str = Field(default_factory=lambda: f"ln_{uuid.uuid4().hex[:6]}")
@@ -112,6 +131,8 @@ class Line(BaseModel):
     card: Optional[Scene] = None  # text for popin / split / pip / explainer
     broll: str = ""  # asset id for layout=broll (or the panel of pip/split)
     zoom_word: int = -1  # word index to punch in on
+    media: list[str] = Field(default_factory=list)  # more asset ids, for blocks that show several (wall)
+    hits: list[Hit] = Field(default_factory=list)  # hit blocks fired on words of this line
     why: str = ""  # the director's one-line reason
 
     @field_validator("layout")

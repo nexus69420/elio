@@ -4,7 +4,7 @@ import {
   Sparkles, Trash2, Volume2, VolumeX, Wand2, X,
 } from "lucide-react";
 import {
-  API, api, apiForm, errorText, EditLine, LayoutId, Reel, StudioAsset, StudioEdit, StudioLayouts, StudioStyle,
+  API, api, apiForm, errorText, EditLine, LayoutId, LineHit, Reel, StudioAsset, StudioEdit, StudioLayouts, StudioStyle,
   StudioTimeline,
 } from "../api";
 import { EDITOR_FOCUS_KEY } from "./HomePage";
@@ -34,7 +34,9 @@ const PREVIEW_W = 300;
 const SCALE = PREVIEW_W / 1080;
 const LAYOUT_COLOR: Record<LayoutId, string> = {
   face: "#5b6b82", popin: "#d8893a", split: "#3aa0ff", pip: "#8e6cf0", broll: "#3fbf7f", explainer: "#e0507a",
+  wall: "#2fb5a8", chat: "#4f7cff", bars: "#c9a227", stack: "#c25bd6", quote: "#b0763c", typer: "#41a35a",
 };
+const LIST_LAYOUTS = ["chat", "stack", "bars", "typer"];
 
 function fmt(t: number) {
   const m = Math.floor(t / 60);
@@ -281,7 +283,8 @@ export function EditorPage() {
   const musicAssets = (reel?.assets || []).filter((a) => a.role === "music");
   const styleInfo = styles.find((s) => s.id === reel?.style);
   const hasFace = reel?.mode === "talking_head";
-  const layoutChoices = (meta?.layouts || []).filter((l) => hasFace || l.id === "broll" || l.id === "explainer");
+  const layoutChoices = (meta?.layouts || []).filter((l) => hasFace || l.faceless);
+  const layoutMeta = (id: LayoutId) => meta?.layouts.find((l) => l.id === id);
   const currentLine = timeline?.lines.find((l) => time >= l.start && time < l.end);
   const cutCount = edit ? edit.words.filter((w) => w.cut || (w.filler && edit.cut_fillers)).length : 0;
   const previewSrc = base && edit?.words?.length ? `${base}preview.html?v=${previewKey}` : "";
@@ -468,6 +471,12 @@ export function EditorPage() {
                   </ul>
                   {!!styleInfo.recipe.never.length && <p className="muted">Never: {styleInfo.recipe.never.join(" · ")}</p>}
                   <p className="muted">Bring: {styleInfo.recipe.footage}</p>
+                  {!!styleInfo.recipe.blocks?.length && (
+                    <p className="muted">
+                      Built from: {styleInfo.recipe.blocks.map((b) => meta?.layouts.find((l) => l.id === b)?.name
+                        || meta?.hits.find((h) => h.id === b)?.name || b).join(" · ")}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -565,16 +574,19 @@ export function EditorPage() {
                             type="button"
                             role="radio"
                             aria-checked={line.layout === l.id}
-                            title={`${l.name}: ${l.hint}`}
+                            title={`${l.name}: ${l.hint} Needs ${l.needs}.`}
                             className={`ed-layout ${line.layout === l.id ? "on" : ""}`}
                             style={{ ["--lc" as any]: LAYOUT_COLOR[l.id] }}
                             onClick={() => changeLine(line.id, (x) => {
                               x.layout = l.id;
-                              if (["popin", "split", "pip", "explainer"].includes(l.id) && !x.card) {
+                              if (l.uses_card && !x.card) {
                                 const words = lineText(edit, line).split(/\s+/).slice(0, 7).join(" ");
                                 x.card = { kind: "point", kicker: "", headline: words, highlight: "", body: "", items: [], stat: "", voiceover: "" };
                               }
-                              if ((l.id === "broll" || l.id === "pip") && !x.broll && broll[0]) x.broll = broll[n % broll.length].id;
+                              if (["broll", "pip", "wall"].includes(l.id) && !x.broll && broll[0]) x.broll = broll[n % broll.length].id;
+                              if (l.id === "wall" && !(x.media || []).length) {
+                                x.media = broll.filter((a) => a.id !== x.broll).slice(0, 3).map((a) => a.id);
+                              }
                             }, { now: true })}
                           >
                             <b>{l.letter}</b> {l.name}
@@ -582,7 +594,7 @@ export function EditorPage() {
                         ))}
                       </div>
                       <div className="ed-line-fields">
-                        {hasFace && ["face", "popin"].includes(line.layout) && (
+                        {hasFace && layoutMeta(line.layout)?.camera_moves && (
                           <label>
                             <span>Camera</span>
                             <select value={line.camera} onChange={(e) => changeLine(line.id, (x) => {
@@ -596,7 +608,7 @@ export function EditorPage() {
                             </select>
                           </label>
                         )}
-                        {line.camera === "punch" && ["face", "popin"].includes(line.layout) && (
+                        {line.camera === "punch" && layoutMeta(line.layout)?.camera_moves && (
                           <label>
                             <span>Zoom on</span>
                             <select value={line.zoom_word} onChange={(e) => changeLine(line.id, (x) => { x.zoom_word = parseInt(e.target.value, 10); }, { now: true })}>
@@ -606,9 +618,9 @@ export function EditorPage() {
                             </select>
                           </label>
                         )}
-                        {(line.layout === "broll" || line.layout === "pip") && (
+                        {["broll", "pip", "wall"].includes(line.layout) && (
                           <label>
-                            <span>B-roll</span>
+                            <span>{line.layout === "wall" ? "First picture" : "B-roll"}</span>
                             <select value={line.broll} onChange={(e) => changeLine(line.id, (x) => { x.broll = e.target.value; }, { now: true })}>
                               <option value="">{broll.length ? "None" : "Upload B-roll in Design & Sound"}</option>
                               {broll.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -616,7 +628,83 @@ export function EditorPage() {
                           </label>
                         )}
                       </div>
-                      {line.card && ["popin", "split", "pip", "explainer"].includes(line.layout) && (
+                      {line.layout === "wall" && (
+                        <div className="ed-wall-picks" role="group" aria-label={`Pictures on the wall for line ${n + 1}`}>
+                          <span className="muted">On the wall (2–4):</span>
+                          {broll.filter((a) => a.id !== line.broll).map((a) => {
+                            const on = (line.media || []).includes(a.id);
+                            return (
+                              <label key={a.id} className={`ed-chip ${on ? "on" : ""}`}>
+                                <input
+                                  type="checkbox"
+                                  checked={on}
+                                  onChange={() => changeLine(line.id, (x) => {
+                                    const cur = x.media || [];
+                                    x.media = on ? cur.filter((m) => m !== a.id) : [...cur, a.id].slice(0, 3);
+                                  }, { now: true })}
+                                />
+                                {a.name}
+                              </label>
+                            );
+                          })}
+                          {broll.length < 2 && <span className="muted">Upload at least two clips or photos in Design &amp; Sound.</span>}
+                        </div>
+                      )}
+                      <div className="ed-hits" role="group" aria-label={`Effects on line ${n + 1}`}>
+                        {(line.hits || []).map((h, k) => {
+                          const info = meta?.hits.find((x) => x.id === h.block);
+                          return (
+                            <span key={k} className="ed-hit">
+                              <b>{info?.name || h.block}</b>
+                              <select
+                                value={h.word}
+                                aria-label={`${info?.name || h.block} lands on`}
+                                onChange={(e) => changeLine(line.id, (x) => { x.hits[k].word = parseInt(e.target.value, 10); }, { now: true })}
+                              >
+                                {edit.words.slice(line.first, line.last + 1).map((w, j) => (
+                                  <option key={j} value={line.first + j}>on “{w.text}”</option>
+                                ))}
+                              </select>
+                              {(h.block === "lowerthird" || h.block === "bigword") && (
+                                <input
+                                  value={h.text}
+                                  placeholder={h.block === "lowerthird" ? "Name | title" : "Word to show"}
+                                  aria-label={`${info?.name} text`}
+                                  onChange={(e) => changeLine(line.id, (x) => { x.hits[k].text = e.target.value; })}
+                                />
+                              )}
+                              <button type="button" className="link-btn" aria-label={`Remove ${info?.name || h.block}`}
+                                onClick={() => changeLine(line.id, (x) => { x.hits = x.hits.filter((_, j) => j !== k); }, { now: true })}>
+                                Remove
+                              </button>
+                            </span>
+                          );
+                        })}
+                        {!(line.hits || []).length && (
+                          <select
+                            className="ed-add-hit"
+                            value=""
+                            aria-label={`Add an effect to line ${n + 1}`}
+                            onChange={(e) => {
+                              const block = e.target.value as LineHit["block"];
+                              if (!block) return;
+                              changeLine(line.id, (x) => {
+                                const idx = Array.from({ length: x.last - x.first + 1 }, (_, k) => x.first + k);
+                                const num = idx.find((i) => /\d/.test(edit.words[i].text));
+                                const longest = idx.reduce((a, b) => (edit.words[b].text.length > edit.words[a].text.length ? b : a), idx[0]);
+                                const word = block === "counter" && num !== undefined ? num : block === "lowerthird" ? idx[0] : longest;
+                                x.hits = [{ block, word, text: "" }];
+                              }, { now: true });
+                            }}
+                          >
+                            <option value="">+ Add an effect…</option>
+                            {(meta?.hits || []).map((h) => (
+                              <option key={h.id} value={h.id} title={h.hint}>{h.name}: {h.hint}</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      {line.card && layoutMeta(line.layout)?.uses_card && (
                         <div className="ed-card-fields">
                           <input
                             value={line.card.headline}
@@ -642,6 +730,16 @@ export function EditorPage() {
                             placeholder="Big number (optional)"
                             aria-label="Big number"
                           />
+                          {(LIST_LAYOUTS.includes(line.layout) || line.card.kind === "list") && (
+                            <textarea
+                              className="ed-items"
+                              rows={3}
+                              value={line.card.items.join("\n")}
+                              onChange={(e) => changeLine(line.id, (x) => { x.card!.items = e.target.value.split("\n").slice(0, 4); })}
+                              placeholder={line.layout === "chat" ? "Messages, one per line" : line.layout === "bars" ? "Label: number, one per line" : "One item per line"}
+                              aria-label="Items"
+                            />
+                          )}
                         </div>
                       )}
                     </div>

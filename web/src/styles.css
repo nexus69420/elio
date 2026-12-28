@@ -1345,6 +1345,16 @@ code, pre { font-family: var(--mono); }
 .ed-line-fields select { width: auto !important; padding: 6px 8px !important; }
 .ed-card-fields { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 6px; margin-top: 8px; }
 .ed-card-fields input { padding: 7px 9px !important; font-size: 13px; }
+.ed-card-fields .ed-items { grid-column: 1 / -1; padding: 7px 9px; font-size: 13px; font-family: inherit; resize: vertical;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; }
+.ed-wall-picks, .ed-hits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; }
+.ed-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px solid var(--line);
+  border-radius: 999px; cursor: pointer; }
+.ed-chip.on { border-color: var(--text); }
+.ed-chip input { margin: 0; }
+.ed-hit { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line); }
+.ed-hit select, .ed-hit input, .ed-add-hit { width: auto !important; padding: 4px 6px !important; font-size: 12px; }
 .ed-grades { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
 .ed-grade { display: flex; flex-direction: column; gap: 5px; align-items: center; background: none; border: 1px solid transparent;
   border-radius: 10px; padding: 6px; color: var(--text); cursor: pointer; font-size: 12px; }

@@ -12,10 +12,13 @@ shots:
   no_face_cycle: [explainer, broll]
   broll_every: 0
   cameras: [punch, hold]
+  hits_every: 2
 moves:
   - {when: line_start, do: card.drop, secs: 0.45, ease: back.out, note: "headline drops from above and bounces"}
   - {when: "word:longest", do: camera.punch, secs: 0.15, ease: power4.out}
   - {when: card, do: sfx.pop, secs: 0.15, ease: none}
+  - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "each point lands on top of the last"}
+  - {when: punch, do: block.flash, secs: 0.2, ease: power2.out, note: "a flash on the hardest beat"}
 pace: {shot: [1.0, 2.6], longest_shot: 4.5, longest_still: 2.0, max_pause: 0.3}
 captions: {preset: boxed, words: 2}
 sound: {layout_change: pop, card: pop, punch: tick, music_volume: 0.16}

@@ -104,7 +104,13 @@ export function errorText(e: any): string {
 }
 
 export type VideoMode = "faceless" | "talking_head" | "voiceover" | "broll";
-export type LayoutId = "face" | "popin" | "split" | "pip" | "broll" | "explainer";
+export type LayoutId =
+  | "face" | "popin" | "split" | "pip" | "broll" | "explainer"
+  | "wall" | "chat" | "bars" | "stack" | "quote" | "typer";
+
+export type HitId = "bigword" | "counter" | "flash" | "lowerthird";
+
+export type LineHit = { block: HitId; word: number; text: string };
 
 export type StudioAsset = {
   id: string;
@@ -128,6 +134,8 @@ export type EditLine = {
   card: StudioScene | null;
   broll: string;
   zoom_word: number;
+  media: string[];
+  hits: LineHit[];
   why: string;
 };
 
@@ -158,7 +166,11 @@ export type StudioTimeline = {
 };
 
 export type StudioLayouts = {
-  layouts: { id: LayoutId; letter: string; name: string; hint: string }[];
+  layouts: {
+    id: LayoutId; letter: string; name: string; hint: string; needs: string;
+    faceless: boolean; uses_card: boolean; camera_moves: boolean; cam: string;
+  }[];
+  hits: { id: HitId; name: string; hint: string; needs: string; length: number }[];
   grades: { id: string; name: string }[];
   captions: { id: string; name: string }[];
   cameras: { id: string; name: string }[];
@@ -242,6 +254,7 @@ export type StyleRecipe = {
   never: string[];
   captions: { preset: string; words: number };
   grade: string;
+  blocks: string[];
 };
 
 export type CrewAgent = {

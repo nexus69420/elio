@@ -90,7 +90,8 @@ def test_director_follows_each_recipe():
     assert {ln.layout for ln in desi} <= {"face", "popin"}            # no B-roll given: cutaways stay on the face
     assert {ln.camera for ln in desi if ln.layout in ("face", "popin")} <= {"push", "pull", "hold"}
     docs = E.plan_lines(words, "voiceover", [], get_recipe("documentary"))
-    assert {ln.layout for ln in docs} == {"explainer"}                 # broll without assets falls back
+    assert {ln.layout for ln in docs[:-1]} == {"explainer"}            # broll without assets falls back
+    assert docs[-1].layout == "quote"                                  # its closing line becomes a quote card
     blue = E.plan_lines(words, "talking_head", [], get_recipe("blueprint"))
     assert blue[0].layout == "split" and "punch" not in {ln.camera for ln in blue}
 

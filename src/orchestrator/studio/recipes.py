@@ -16,7 +16,8 @@ from typing import Literal, Optional
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from orchestrator.studio.schemas import CAMERAS, CAPTION_PRESETS, GRADES, LAYOUTS, VIDEO_MODES
+from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, FACELESS_LAYOUTS, GRADES, HITS, LAYOUTS,
+                                         VIDEO_MODES)
 
 CATALOG_DIR = Path(__file__).with_name("catalog")
 SECTIONS = ("talking_head", "faceless", "story", "tutorial", "promo", "addon")
@@ -27,11 +28,14 @@ SFX_NAMES = ("whoosh", "pop", "tick", "riser", "none")
 # What can set a move off. Every move must be set off by something heard or seen, never a bare timer.
 TRIGGERS = re.compile(r"^(line_start|line_end|first_line|last_line|layout_change|card|list|punch|number|"
                       r"word:(emphasis|number|keyword|longest)|beat)$")
-# What a move can do. C1 maps these onto the editor's layouts, cameras, cards, captions and sound;
-# blocks from the library (C2) add `block.<name>` actions.
+# What a move can do: the editor's layouts, cameras, cards, captions and sound, and `block.<id>` for any
+# block in the blocks library. Block moves are carried out by the Director: a frame block takes over the
+# lines its trigger picks, a hit block lands on the word its trigger picks.
 ACTIONS = re.compile(r"^(layout\.(" + "|".join(LAYOUTS) + r")|camera\.(" + "|".join(CAMERAS) + r")|"
                      r"card\.(pop|slide|drop|type|fade)|caption\.(highlight|pop|swap)|"
-                     r"sfx\.(" + "|".join(SFX_NAMES[:-1]) + r")|block\.[a-z0-9-]+)$")
+                     r"sfx\.(" + "|".join(SFX_NAMES[:-1]) + r")|block\.(" + "|".join(LAYOUTS + HITS) + r"))$")
+# Frame blocks take whole lines, so a word trigger makes no sense for them.
+FRAME_TRIGGERS = ("first_line", "last_line", "card", "list", "number")
 EASES = re.compile(r"^(none|hard|steps|(power[1-4]|back|expo|sine|circ|elastic)\.(in|out|inOut))$")
 
 
@@ -71,6 +75,17 @@ class Move(_Strict):
             raise ValueError(f"unknown easing {v!r}")
         return v
 
+    @model_validator(mode="after")
+    def _block_trigger(self) -> "Move":
+        block = self.block
+        if block in LAYOUTS and self.when not in FRAME_TRIGGERS:
+            raise ValueError(f"block.{block} takes whole lines; set it off with one of {', '.join(FRAME_TRIGGERS)}")
+        return self
+
+    @property
+    def block(self) -> str:
+        return self.do.split(".", 1)[1] if self.do.startswith("block.") else ""
+
 
 class Shots(_Strict):
     """How the Director lays lines out. `cycle` repeats after the opener."""
@@ -80,6 +95,7 @@ class Shots(_Strict):
     no_face_cycle: list[str] = Field(default_factory=lambda: ["broll", "explainer"])
     broll_every: int = Field(4, ge=0, le=12)  # with a speaker: every Nth line cuts away to B-roll (0 = never)
     cameras: list[str] = Field(default_factory=lambda: ["push", "punch", "hold"])
+    hits_every: int = Field(2, ge=1, le=12)  # at most one hit block (big word, counter...) every N lines
 
     @model_validator(mode="after")
     def _check(self) -> "Shots":
@@ -87,8 +103,8 @@ class Shots(_Strict):
             if name not in LAYOUTS:
                 raise ValueError(f"unknown layout {name!r}")
         for name in [self.no_face_opener, *self.no_face_cycle]:
-            if name not in ("broll", "explainer"):
-                raise ValueError(f"{name!r} needs a speaker; without one use broll or explainer")
+            if name not in FACELESS_LAYOUTS:
+                raise ValueError(f"{name!r} needs a speaker; without one use {', '.join(FACELESS_LAYOUTS)}")
         if not self.cycle or not self.no_face_cycle:
             raise ValueError("cycle and no_face_cycle need at least one layout")
         if any(c not in CAMERAS for c in self.cameras) or not self.cameras:
@@ -208,18 +224,27 @@ class Recipe(_Strict):
             f"Without a speaker: open on {self.shots.no_face_opener}, then {', '.join(self.shots.no_face_cycle)}.",
             f"Camera moves to use: {', '.join(self.shots.cameras)}.",
             f"Moves: {moves}.",
+            f"At most one hit block every {self.shots.hits_every} lines.",
             f"Pace: a visual change every {lo:g}-{hi:g}s, never hold one framing over {self.pace.longest_shot:g}s.",
         ]
         if self.never:
             parts.append("Never: " + "; ".join(self.never) + ".")
         return "\n".join(parts)
 
+    def blocks(self) -> list[str]:
+        """The library blocks this style uses, in order of first use."""
+        seen: list[str] = []
+        for name in [self.shots.opener, *self.shots.cycle, *(m.block for m in self.moves)]:
+            if name and name not in seen:
+                seen.append(name)
+        return seen
+
     def public(self) -> dict:
         lo, hi = self.pace.shot
         return {"id": self.id, "section": self.section, "section_name": SECTION_NAMES[self.section],
                 "modes": self.modes, "footage": self.footage, "fits": self.fits, "rule": self.rule,
                 "pace": {"shot": [lo, hi], "label": pace_label(self.pace)},
-                "moves": [m.model_dump() for m in self.moves], "never": self.never,
+                "moves": [m.model_dump() for m in self.moves], "never": self.never, "blocks": self.blocks(),
                 "captions": self.captions.model_dump(), "grade": self.grade}
 
 

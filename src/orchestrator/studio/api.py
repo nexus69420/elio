@@ -527,17 +527,14 @@ async def reel_timeline(reel_id: str) -> dict:
 
 @router.get("/layouts")
 async def studio_layouts() -> dict:
+    """The editor's menus: frame blocks (layouts), hit blocks, grades, captions and camera moves."""
+    from orchestrator.studio.blocks import REGISTRY
     from orchestrator.studio.footage import GRADE_LABELS
 
+    frames = [b for b in REGISTRY.values() if b.kind == "frame"]
     return {
-        "layouts": [
-            {"id": "face", "letter": "A", "name": "Face", "hint": "You, full screen, with bold captions."},
-            {"id": "popin", "letter": "B", "name": "Face + pop-in", "hint": "You on screen, a card pops in."},
-            {"id": "split", "letter": "C", "name": "Split", "hint": "A card on top, you below."},
-            {"id": "pip", "letter": "D", "name": "Screen + you", "hint": "The visual fills the frame, you in the corner."},
-            {"id": "broll", "letter": "E", "name": "B-roll", "hint": "Cut away to your clip or photo; your voice keeps going."},
-            {"id": "explainer", "letter": "F", "name": "Explainer", "hint": "A full-screen animated card."},
-        ],
+        "layouts": [{**b.public(), "letter": chr(65 + n)} for n, b in enumerate(frames)],
+        "hits": [b.public() for b in REGISTRY.values() if b.kind == "hit"],
         "grades": [{"id": k, "name": v} for k, v in GRADE_LABELS.items()],
         "captions": [{"id": "bold", "name": "Bold"}, {"id": "boxed", "name": "Boxed (style colours)"},
                      {"id": "karaoke", "name": "Word by word"}, {"id": "minimal", "name": "Minimal"},

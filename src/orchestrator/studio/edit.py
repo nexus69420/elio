@@ -11,7 +11,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from orchestrator.llm import client as llm_mod
-from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, GRADES, LAYOUTS, Asset, Edit, Line, Scene,
+from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, FACELESS_LAYOUTS, GRADES, HITS, LAYOUTS, Asset,
+                                         Edit, Hit, Line, Scene,
                                          SceneTiming, Storyboard, Word)
 
 FILLERS = {"um", "umm", "uh", "uhh", "uhm", "erm", "er", "ah", "hmm", "mm", "mhm"}
@@ -144,10 +145,27 @@ def line_text(words: list[Word], line: Line) -> str:
 _NUMBER = re.compile(r"(?<![\w.])(\d[\d,.]*\s?(?:%|x|k|m|lakh|crore)?)(?!\w)", re.I)
 
 
+def spoken_list(text: str) -> tuple[str, list[str]]:
+    """'Three things changed: hooks, pace and proof.' -> ('Three things changed', ['hooks', 'pace', 'proof']).
+
+    Three or four short items joined by commas (and a final "and"/"or"); ("", []) when it is not a list.
+    """
+    lead, _, rest = text.rpartition(":") if ":" in text else ("", "", text)
+    if not lead and not re.search(r",[^,]*\s(?:and|or)\s[^,]*$", rest):
+        return "", []  # without a lead-in it needs the closing "..., x and y" of a real list
+    parts = [p.strip(" .!?;\"'") for p in re.split(r",\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+", rest) if p.strip(" .!?;")]
+    if 3 <= len(parts) <= 4 and all(1 <= len(p.split()) <= 4 for p in parts):
+        return lead.strip(), parts
+    return "", []
+
+
 def make_card(text: str, n: int, *, hook: bool = False) -> Scene:
     clean = re.sub(r"\s+", " ", text).strip()
     words = [w.strip(",.!?;:\"'") for w in clean.split() if w.strip(",.!?;:\"'")]
     headline = " ".join(words[:7]) or "…"
+    lead, items = spoken_list(clean)
+    if items and not hook:
+        return Scene(kind="list", kicker=f"{n:02d}", headline=lead or headline, items=items, voiceover=clean)
     focus = max(words[:7], key=len) if words else ""
     number = _NUMBER.search(clean)
     if number and not hook:
@@ -177,11 +195,11 @@ def layout_for(k: int, *, has_face: bool, has_broll: bool, shots=None) -> str:
         layout = shots.opener if k == 0 else shots.cycle[(k - 1) % len(shots.cycle)]
         if has_broll and shots.broll_every and k % shots.broll_every == shots.broll_every - 1:
             layout = "broll"
-        if layout == "broll" and not has_broll:
+        if layout in ("broll", "wall") and not has_broll:
             layout = "face"
     else:
         layout = shots.no_face_opener if k == 0 else shots.no_face_cycle[k % len(shots.no_face_cycle)]
-        if layout == "broll" and not has_broll:
+        if layout in ("broll", "wall") and not has_broll:
             layout = "explainer"
     return layout
 
@@ -189,7 +207,8 @@ def layout_for(k: int, *, has_face: bool, has_broll: bool, shots=None) -> str:
 def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None) -> list[Line]:
     """Rule-based director, used without a model (and as the fallback for any bad model output).
 
-    It follows the style recipe: its shot order, B-roll rhythm and camera moves.
+    It follows the style recipe: its shot order, B-roll rhythm and camera moves, then its block moves
+    (frame blocks take over the lines their trigger picks, hit blocks land on the words theirs picks).
     """
     spans = split_lines(words)
     has_face = mode == "talking_head"
@@ -203,14 +222,106 @@ def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None) ->
         camera = cameras[k % len(cameras)] if layout in ("face", "popin") else "hold"
         span = list(range(first, last + 1))
         zoom = max(span, key=lambda i: len(_bare(words[i].text))) if camera == "punch" else -1
-        asset = ""
+        asset, media = "", []
         if layout in ("broll", "pip") and broll:
             asset = broll[b % len(broll)].id
             b += 1
+        elif layout == "wall" and len(broll) >= 2:
+            picks = [broll[(b + n) % len(broll)].id for n in range(min(4, len(broll)))]
+            asset, media = picks[0], picks[1:]
+            b += len(picks)
         card = None if layout in ("face", "broll") else make_card(text, k, hook=k == 0)
         lines.append(Line(first=first, last=last, layout=layout, camera=camera, card=card, broll=asset,
-                          zoom_word=zoom, why=WHY[layout]))
+                          media=media, zoom_word=zoom, why=WHY.get(layout, "")))
+    if recipe is not None:
+        apply_block_moves(lines, words, recipe, has_face=has_face, broll=broll)
+    for line in lines:  # a frame that cannot work with what this line has falls back to a card
+        if not _usable(line, words, has_face, broll):
+            line.layout = "explainer" if line.card is not None or not has_face else "face"
+            line.media = []
+            line.why = WHY[line.layout]
     return lines
+
+
+def _plan_ctx(line: Line, words: list[Word], has_face: bool, broll: list[Asset]):
+    from orchestrator.studio.blocks import Ctx
+
+    by_id = {a.id: a for a in broll}
+    main = by_id.get(line.broll)
+    extra = [by_id[i] for i in line.media if i in by_id]
+    times = {i: (words[i].start, words[i].end) for i in range(line.first, line.last + 1)}
+    return Ctx(oid="plan", ls=words[line.first].start, le=words[line.last].end, line=line, card=line.card, inner="",
+               has_face=has_face, broll=main, media=([main] if main else []) + extra, motion="", words=words,
+               word_times=times)
+
+
+def _usable(line: Line, words: list[Word], has_face: bool, broll: list[Asset]) -> bool:
+    from orchestrator.studio.blocks import REGISTRY
+
+    block = REGISTRY.get(line.layout)
+    if block is None or (not has_face and not block.faceless):
+        return False
+    return block.usable(_plan_ctx(line, words, has_face, broll))
+
+
+def _pick_word(when: str, k: int, n_lines: int, line: Line, words: list[Word], room: float) -> int:
+    """The word a hit lands on for a trigger, or -1. It leaves `room` seconds before the line ends."""
+    span = [i for i in range(line.first, line.last + 1) if words[line.last].end - words[i].start >= room]
+    if not span:
+        return -1
+    if when in ("word:number", "number"):
+        return next((i for i in span if re.search(r"\d", words[i].text)), -1)
+    if when in ("word:emphasis", "word:longest", "word:keyword"):
+        return max(span, key=lambda i: len(_bare(words[i].text)))
+    if when == "punch":
+        return line.zoom_word if line.zoom_word in span else -1
+    if when == "line_start" or (when == "first_line" and k == 0) or (when == "last_line" and k == n_lines - 1):
+        return span[0]
+    return -1
+
+
+def apply_block_moves(lines: list[Line], words: list[Word], recipe, *, has_face: bool, broll: list[Asset]) -> None:
+    """Carry out a recipe's `block.*` moves on a planned storyboard."""
+    from orchestrator.studio.blocks import REGISTRY
+
+    moves = [m for m in recipe.moves if m.block]
+    n = len(lines)
+    card_frames = {"popin", "split", "pip", "explainer"}
+    for move in (m for m in moves if REGISTRY[m.block].kind == "frame"):
+        block = REGISTRY[move.block]
+        if not has_face and not block.faceless:
+            continue
+        for k, line in enumerate(lines):
+            if line.layout not in card_frames:  # only lines that were going to show a card change frame
+                continue
+            if k == 0 and move.when != "first_line":  # the opener is the hook and the thumbnail: it stays
+                continue
+            text = line_text(words, line)
+            hit = {"first_line": k == 0, "last_line": k == n - 1, "card": line.card is not None,
+                   "list": line.card is not None and line.card.kind == "list",
+                   "number": len(re.findall(r"\d+", text)) >= (2 if move.block == "bars" else 1)}[move.when]
+            if not hit:
+                continue
+            before = line.layout
+            line.layout = move.block
+            if not _usable(line, words, has_face, broll):
+                line.layout = before
+                continue
+            line.why = move.note or WHY.get(move.block, line.why)
+    last = -recipe.shots.hits_every
+    for k, line in enumerate(lines):
+        if k - last < recipe.shots.hits_every:
+            continue
+        for move in (m for m in moves if REGISTRY[m.block].kind == "hit"):
+            block = REGISTRY[move.block]
+            if move.block == "lowerthird" or line.layout not in block.on_frames:
+                continue  # a lower third needs the creator's name, so it is only placed by hand
+            word = _pick_word(move.when, k, n, line, words, room=0.35 if move.block == "flash" else 0.7)
+            if word < 0 or (move.block == "counter" and not re.search(r"\d", words[word].text)):
+                continue
+            line.hits = [Hit(block=move.block, word=word)]
+            last = k
+            break
 
 
 def lines_from_storyboard(board: Storyboard, timings: list[SceneTiming]) -> tuple[list[Word], list[Line]]:
@@ -230,18 +341,29 @@ def lines_from_storyboard(board: Storyboard, timings: list[SceneTiming]) -> tupl
 # ------------------------------------------------------------------ Director agent
 
 DIRECTOR_SPEC = """You are the director of a vertical short video. For each numbered line choose:
-- layout: face (speaker full screen) | popin (speaker + a card pops in) | split (card on top, speaker below)
-  | pip (visual full screen, speaker in a corner) | broll (cut away to a B-roll asset) | explainer (full-screen animated card)
-- camera: hold | push (slow push-in) | pull | punch (quick zoom on zoom_word)
-- card for popin/split/pip/explainer: {"kind": "hook|point|list|stat|cta", "kicker": str, "headline": <=7 words,
-  "highlight": a word from the headline, "items": [<=4 short], "stat": "e.g. 11 or 5x"}
+- layout (a frame block): {frames}
+- camera: hold | push (slow push-in) | pull | punch (quick zoom on zoom_word); camera moves apply to face and popin
+- card for any layout that shows text: {{"kind": "hook|point|list|stat|cta", "kicker": str, "headline": <=7 words,
+  "highlight": a word from the headline, "items": [<=4 short], "stat": "e.g. 11 or 5x"}}
+  (chat: items are the messages; bars: items like "Before: 300"; typer: headline is the command, items the output)
 - zoom_word: the absolute word index to punch in on, or -1
-- broll: an asset id from the list, for broll/pip
+- broll: an asset id from the list, for broll/pip/wall; media: up to 3 more asset ids for wall
+- hits (optional, at most one per line and rarely): [{{"block": one of {hits}, "word": absolute word index}}]
+  {hit_list}
 - why: one short sentence
-Rules: open with a strong hook card; never use the same layout three lines in a row; use broll only with an asset;
-without a speaker on camera, only use broll or explainer.
-Return only JSON: {"lines": [{"n": int, "layout": str, "camera": str, "card": {...}|null, "zoom_word": int,
-"broll": str, "why": str}]}"""
+Rules: open with a strong hook; never use the same layout three lines in a row; use broll and wall only with assets;
+without a speaker on camera, only use {faceless}.
+Return only JSON: {{"lines": [{{"n": int, "layout": str, "camera": str, "card": {{...}}|null, "zoom_word": int,
+"broll": str, "media": [str], "hits": [...], "why": str}}]}}"""
+
+
+def director_spec() -> str:
+    from orchestrator.studio.blocks import REGISTRY
+
+    frames = " | ".join(f"{b.id} ({b.hint[:70].rstrip('.')})" for b in REGISTRY.values() if b.kind == "frame")
+    hit_list = "; ".join(f"{b.id}: {b.hint.rstrip('.')}" for b in REGISTRY.values() if b.kind == "hit")
+    return DIRECTOR_SPEC.format(frames=frames, hits=", ".join(HITS), hit_list=hit_list,
+                                faceless=", ".join(FACELESS_LAYOUTS))
 
 
 async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
@@ -257,7 +379,7 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
             f"B-roll assets: {assets}\n\nLines (the draft already follows the style; improve it, keep its rhythm):\n"
             f"{listing}")
     try:
-        parsed, _ = await client.chat_json(system=(instructions + "\n\n" if instructions else "") + DIRECTOR_SPEC,
+        parsed, _ = await client.chat_json(system=(instructions + "\n\n" if instructions else "") + director_spec(),
                                            user=user, model=model or None, temperature=0.5, role="supervisor",
                                            required_keys=("lines",))
     except Exception:  # noqa: BLE001 - the rule-based plan is always usable
@@ -269,18 +391,26 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
         except (TypeError, ValueError, IndexError):
             continue
         layout = item.get("layout") if item.get("layout") in LAYOUTS else line.layout
-        if mode != "talking_head" and layout not in ("broll", "explainer"):
+        if mode != "talking_head" and layout not in FACELESS_LAYOUTS:
             layout = "explainer"
         asset = item.get("broll") if item.get("broll") in ids else ""
-        if layout == "broll" and not asset:
+        if layout in ("broll", "wall") and not asset:
             layout = "explainer" if mode != "talking_head" else "face"
         line.layout, line.broll = layout, asset
+        media = item.get("media") if isinstance(item.get("media"), list) else []
+        line.media = [m for m in media if m in ids and m != asset][:3] if layout == "wall" else []
+        hits = []
+        for h in item.get("hits") or [] if isinstance(item.get("hits"), list) else []:
+            if isinstance(h, dict) and h.get("block") in HITS and isinstance(h.get("word"), int) \
+                    and line.first <= h["word"] <= line.last:
+                hits.append(Hit(block=h["block"], word=h["word"], text=str(h.get("text") or "")[:60]))
+        line.hits = hits[:1]
         line.camera = item.get("camera") if item.get("camera") in CAMERAS else line.camera
         zoom = item.get("zoom_word", -1)
         line.zoom_word = zoom if isinstance(zoom, int) and line.first <= zoom <= line.last else -1
         line.why = str(item.get("why") or line.why)[:200]
         card = item.get("card")
-        if layout in ("face", "broll"):
+        if layout in ("face", "broll", "wall"):
             line.card = None
         elif isinstance(card, dict) and card.get("headline"):
             try:
@@ -289,6 +419,10 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
                 line.card = line.card or make_card(line_text(words, line), 0)
         elif line.card is None:
             line.card = make_card(line_text(words, line), 0)
+    for line in base:  # the model may pick a frame this line cannot fill
+        if not _usable(line, words, mode == "talking_head", broll):
+            line.layout = "explainer" if line.card is not None or mode != "talking_head" else "face"
+            line.media = []
     return base
 
 

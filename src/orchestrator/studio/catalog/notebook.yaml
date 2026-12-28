@@ -12,10 +12,12 @@ shots:
   no_face_cycle: [explainer, broll, explainer]
   broll_every: 0
   cameras: [hold, push]
+  hits_every: 2
 moves:
   - {when: line_start, do: card.pop, secs: 0.3, ease: back.out, note: "sticky-note cards tilt in"}
   - {when: "word:keyword", do: caption.highlight, secs: 0.25, ease: power2.out, note: "highlighter swipe on the key word"}
   - {when: list, do: card.slide, secs: 0.25, ease: power3.out, note: "list items arrive one by one"}
+  - {when: number, do: block.bars, secs: 0.6, ease: power3.out, note: "numbers drawn as a chart"}
 pace: {shot: [2.0, 4.0], longest_shot: 7, longest_still: 3.0, max_pause: 0.35}
 captions: {preset: boxed, words: 3}
 sound: {layout_change: pop, card: pop, punch: none, music_volume: 0.1}
