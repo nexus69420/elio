@@ -1,6 +1,7 @@
 import { GitHubConnect } from "../components/GitHubConnect";
 import { SocialAccounts } from "../components/SocialAccounts";
-import { RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { PageHead } from "../components/ui";
 import { useWorkspace } from "../workspace/WorkspaceContext";
 
 export function ConnectionsPage() {
@@ -26,88 +27,37 @@ export function ConnectionsPage() {
     patchConnectorConfig,
   } = w;
 
+  // a GitHub sign-in returns here: show the section it belongs to
+  const [developer, setDeveloper] = useState(expandedConnector === "github");
+  useEffect(() => { if (expandedConnector === "github") setDeveloper(true); }, [expandedConnector]);
+
   return (
-    <div className="page">
-      <div className="topbar">
-        <div>
-          <h2>Connections</h2>
-          <p>Where your reels get posted, plus the tools Elio's chat can use.</p>
-        </div>
-        <button className="btn btn-secondary" type="button" disabled={connectorsBusy} onClick={reloadMcpConnectors}>
-          <RefreshCw size={15} /> Reload
-        </button>
-      </div>
+    <div className="page narrow">
+      <PageHead title="Accounts" sub="Where Elio posts your finished videos. A video only goes out when you choose to post it." />
 
       {connectorsMsg && (
-        <div
-          className={
-            /^(Connected|Reloaded|Disconnected|Saved)/.test(connectorsMsg) ? "settings-ok" : "alert"
-          }
-        >
-          {connectorsMsg}
-        </div>
+        <div className={/^(Connected|Reloaded|Disconnected|Saved)/.test(connectorsMsg) ? "settings-ok" : "alert"} role="status">{connectorsMsg}</div>
       )}
 
       <SocialAccounts />
+      <p className="muted accounts-later">TikTok is planned. It needs an app review before posts can be public.</p>
 
-      <details className="legacy-section">
-        <summary>Tools for chat (GitHub, MCP and other apps from the original Elio)</summary>
-      <div className="panel" style={{ marginBottom: 12 }}>
-        <div className="panel-head">
-          <h3>Apps</h3>
-          <span className="pill">
-            {(connectors?.catalog || []).filter((c: any) => c.connected).length} connected
-          </span>
-        </div>
-        <div className="connector-grid">
+      <details className="advanced" open={developer} onToggle={(e) => { if (e.target === e.currentTarget) setDeveloper(e.currentTarget.open); }}>
+        <summary>Developer tools</summary>
+        <div className="advanced-body">
+        <p className="muted">Extra tools the Assistant can use in chat. You don't need these to make or post videos.</p>
+        <div className="rows">
           {(connectors?.catalog || []).map((c: any) => (
-            <div key={c.id} className={`connector-card ${c.connected ? "connected" : ""}`}>
-              <div className="connector-card-head">
-                <div>
-                  <strong>{c.name}</strong>
-                  <span className="muted"> · {c.category}</span>
-                </div>
-                <span className={`pill ${c.connected ? "good" : "muted"}`}>
-                  {c.connected ? "connected" : "off"}
-                </span>
+            <div key={c.id} className="row row-wrap">
+              <div>
+                <strong>{c.name}</strong>
+                <p className="muted">{c.description}{c.hitl_writes ? " Changes need your approval." : ""}</p>
               </div>
-              <p>{c.description}</p>
-              <div className="connector-caps">
-                {(c.capabilities || []).map((cap: string) => (
-                  <span key={cap} className="chip">
-                    {cap}
-                  </span>
-                ))}
-              </div>
-              {c.hitl_writes && (
-                <p className="muted" style={{ marginTop: 8 }}>
-                  Writes require approval in chat before they run.
-                </p>
-              )}
-              <div className="actions" style={{ marginTop: 10 }}>
-                {c.id === "github" && c.connected && (
-                  <span className="pill good">
-                    Connected{c.config?.GITHUB_DEFAULT_OWNER ? ` · ${c.config.GITHUB_DEFAULT_OWNER}` : ""}
-                  </span>
-                )}
-                {c.id !== "github" && <button
-                  className="btn btn-secondary"
-                  type="button"
-                  onClick={() => setExpandedConnector(expandedConnector === c.id ? null : c.id)}
-                >
-                  {expandedConnector === c.id ? "Hide" : c.connected ? "Manage" : "Setup"}
-                </button>}
-                {c.connected && (
-                  <button
-                    className="btn btn-secondary"
-                    type="button"
-                    disabled={connectorsBusy}
-                    onClick={() => disableAppConnector(c.id)}
-                  >
-                    Disconnect
-                  </button>
-                )}
-              </div>
+              {c.connected && <span className="pill good">{c.id === "github" && c.config?.GITHUB_DEFAULT_OWNER ? c.config.GITHUB_DEFAULT_OWNER : "On"}</span>}
+              {c.id !== "github" && <button className="btn btn-secondary btn-sm" type="button" aria-expanded={expandedConnector === c.id} onClick={() => setExpandedConnector(expandedConnector === c.id ? null : c.id)}>
+                {expandedConnector === c.id ? "Close" : c.connected ? "Manage" : "Set up"}
+              </button>}
+              {c.connected && <button className="btn btn-ghost btn-sm" type="button" disabled={connectorsBusy} onClick={() => disableAppConnector(c.id)}>Turn off</button>}
 
               {c.id === "github" && !c.connected && (
                 <GitHubConnect configured={!!connectors?.github_device?.configured} onConnected={w.refresh} />
@@ -145,60 +95,32 @@ export function ConnectionsPage() {
                     disabled={connectorsBusy}
                     onClick={() => enableAppConnector(c.id)}
                   >
-                    {c.connected ? "Save & reload" : "Enable"}
+                    {c.connected ? "Save" : "Turn on"}
                   </button>
                 </div>
               )}
             </div>
           ))}
-          {!connectors?.catalog?.length && (
-            <div className="empty">Catalog loading… Restart the API if this stays empty.</div>
-          )}
+          {!connectors?.catalog?.length && <p className="muted">Loading…</p>}
         </div>
-      </div>
 
-      <div className="grid-2">
-        <div className="panel">
-          <div className="panel-head">
-            <h3>Built-in tools</h3>
-            <span className="pill good">{(connectors?.builtins || []).length}</span>
-          </div>
-          <div className="list">
-            {(connectors?.builtins || []).map((t: any) => (
-              <div className="run-item static" key={t.name}>
-                <div>
-                  <strong>{t.name}</strong>
-                  <div className="muted">{t.description}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="settings-active" style={{ marginTop: 12 }}>
-            Sandbox: <strong>{connectors?.code_sandbox || health?.code_sandbox || "local"}</strong>
-          </div>
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <h3>Advanced · MCP JSON</h3>
-            <span className={`pill ${mcpEnabled ? "good" : "muted"}`}>{mcpEnabled ? "on" : "off"}</span>
-          </div>
+        <details className="sub-details">
+          <summary>Built-in tools and MCP servers</summary>
+          <p className="muted">Built in: {(connectors?.builtins || []).map((t: any) => t.name.replace(/_/g, " ")).join(", ") || "none"}. Code runs in: {connectors?.code_sandbox || health?.code_sandbox || "local"}.</p>
           <label className="check">
             <input type="checkbox" checked={mcpEnabled} onChange={(e) => setMcpEnabled(e.target.checked)} />
-            <span>Enable MCP tool bridge</span>
+            <span>Use MCP servers</span>
           </label>
           <div className="field">
-            <label>Servers JSON</label>
-            <textarea
-              value={mcpServersJson}
-              onChange={(e) => setMcpServersJson(e.target.value)}
-              style={{ minHeight: 140, fontFamily: "var(--mono)" }}
-            />
+            <label htmlFor="mcp-json">MCP servers (JSON)</label>
+            <textarea id="mcp-json" className="mono" rows={8} value={mcpServersJson} onChange={(e) => setMcpServersJson(e.target.value)} />
           </div>
-          <button className="btn btn-primary" type="button" disabled={connectorsBusy} onClick={saveMcpConnectors}>
-            Save MCP JSON
-          </button>
+          <div className="actions">
+            <button className="btn btn-primary" type="button" disabled={connectorsBusy} onClick={saveMcpConnectors}>Save servers</button>
+            <button className="btn btn-secondary" type="button" disabled={connectorsBusy} onClick={reloadMcpConnectors}>Reload tools</button>
+          </div>
+        </details>
         </div>
-      </div>
       </details>
     </div>
   );

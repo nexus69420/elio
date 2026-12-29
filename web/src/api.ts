@@ -190,6 +190,8 @@ export type StudioScene = {
 export type Reel = {
   id: string;
   prompt: string;
+  name?: string;
+  media_token?: string;
   style: string;
   parent_id: string;
   revision_note: string;

@@ -1,16 +1,11 @@
-import { Check, FlaskConical, Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, Loader2, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { API, api, apiForm, errorText, LabEvidence, LabFootage, LabStyle, LabTry, StudioLayouts } from "../api";
+import { ConfirmDialog, Menu } from "../components/ui";
 import { useWorkspace } from "../workspace/WorkspaceContext";
+import { StylesHead } from "./styles/StylesHead";
 
 const BUSY = new Set(["scanning", "reading", "trying"]);
-const STEPS = [
-  { id: "scan", label: "Scan" },
-  { id: "read", label: "Read" },
-  { id: "try", label: "Try" },
-  { id: "match", label: "Match" },
-  { id: "save", label: "Save" },
-];
 const SOURCE_LABEL: Record<string, string> = {
   measured: "Measured",
   estimated: "Estimated",
@@ -34,17 +29,22 @@ const TRIGGER_LABEL: Record<string, string> = {
   beat: "the beat",
 };
 
-function stepState(lab: LabStyle, step: string): "done" | "on" | "todo" {
-  const s = lab.status;
-  const order = ["scan", "read", "try", "match", "save"];
-  const at =
-    s === "scanning" ? 0 : s === "reading" ? 1 : s === "drafted" ? 2 : s === "trying" ? 2 : s === "ready" ? 4 : s === "saved" ? 5 : 0;
-  const i = order.indexOf(step);
-  if (s === "failed") return i === 0 ? "on" : "todo";
-  if (i < at) return "done";
-  if (i === at && BUSY.has(s)) return "on";
-  if (i === at) return "on";
-  return "todo";
+type Step = "add" | "saw" | "recipe" | "try" | "save";
+const STEPS: { id: Step; label: string }[] = [
+  { id: "add", label: "Add a reel" },
+  { id: "saw", label: "What Elio saw" },
+  { id: "recipe", label: "The recipe" },
+  { id: "try", label: "Try it" },
+  { id: "save", label: "Save the style" },
+];
+const NEW = "new";
+
+/** The step waiting for the creator (or being worked on) in this style. */
+function currentStep(lab: LabStyle | null): Step {
+  if (!lab) return "add";
+  if (lab.status === "saved") return "save";
+  if (lab.status === "trying" || lab.tries.length) return "try";
+  return lab.info ? "recipe" : "saw";
 }
 
 function pct(v?: number) {
@@ -62,7 +62,7 @@ function fmt(part: { unit: string }, v: number) {
 }
 
 export function StyleLabPage() {
-  const { setPage } = useWorkspace();
+  const { setPage, setPickedStyle } = useWorkspace();
   const [labs, setLabs] = useState<LabStyle[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [footage, setFootage] = useState<LabFootage[]>([]);
@@ -74,10 +74,10 @@ export function StyleLabPage() {
   const [newName, setNewName] = useState("");
   const [tryOn, setTryOn] = useState("sample");
   const [yaml, setYaml] = useState("");
-  const [yamlOpen, setYamlOpen] = useState(false);
   const [yamlMsg, setYamlMsg] = useState("");
   const [saveName, setSaveName] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState<Step | "">("");
+  const [deleting, setDeleting] = useState(false);
 
   const selected = labs.find((l) => l.id === selectedId) || null;
 
@@ -85,7 +85,7 @@ export function StyleLabPage() {
     try {
       const list = await api<LabStyle[]>("/v1/studio/lab");
       setLabs(list);
-      setSelectedId((cur) => (cur && list.some((l) => l.id === cur) ? cur : list[0]?.id || ""));
+      setSelectedId((cur) => (cur === NEW || list.some((l) => l.id === cur) ? cur : list[0]?.id || NEW));
       setError("");
     } catch (e) {
       setError(errorText(e));
@@ -113,6 +113,12 @@ export function StyleLabPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id, selected?.recipe]);
 
+  // open the step that needs attention when the style changes or moves on to its next step
+  useEffect(() => {
+    if (selectedId) setOpen(currentStep(selected));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, selected?.id, selected?.status]);
+
   const layoutName = useMemo(() => {
     const names: Record<string, string> = {};
     for (const l of layouts?.layouts || []) names[l.id] = l.name;
@@ -133,7 +139,6 @@ export function StyleLabPage() {
       setFile(null);
       setNewName("");
       setRights(false);
-      if (fileRef.current) fileRef.current.value = "";
       await load();
       setSelectedId(lab.id);
     } catch (e) {
@@ -171,312 +176,240 @@ export function StyleLabPage() {
     }
   }
 
-  async function remove() {
-    if (!selected || !window.confirm(`Delete "${selected.name}"? Its contact sheet and recipe go too.`)) return;
-    await act("", undefined, "DELETE");
-    setSelectedId("");
-  }
-
   const latest: LabTry | undefined = selected?.tries[selected.tries.length - 1];
   const info = selected?.info || null;
   const media = selected ? `${API}/studio-media/lab/${selected.id}/${selected.media_token}/` : "";
 
-  return (
-    <div className="lab">
-      <div className="topbar">
-        <div>
-          <h3>
-            <FlaskConical size={18} /> Style Lab
-          </h3>
-          <p>
-            Teach Elio a style from a reel you like. It learns the editing (pace, shot order, moves), never the
-            content, then proves it by rendering your footage the same way.
-          </p>
-        </div>
-        <div className="actions">
-          <button className="btn btn-secondary" type="button" onClick={load}>
-            <RefreshCw size={15} /> Refresh
-          </button>
-        </div>
+  const working = !!selected && BUSY.has(selected.status);
+  const locked = busy || working;
+  const now = currentStep(selected);
+  const at = STEPS.findIndex((s) => s.id === now);
+  const saved = selected?.status === "saved";
+
+  const summary: Record<Step, string> = {
+    add: selected ? "Scanned, and the video was deleted" : "",
+    saw: selected?.scan.typical_shot !== undefined ? `A new shot every ${secs(selected.scan.typical_shot)}` : "",
+    recipe: info ? `${info.pace.label} pace, ${info.section_name}` : "",
+    try: latest ? `${latest.match.score}% match` : "",
+    save: saved ? "In My styles" : "",
+  };
+
+  function next(step: Step, label: string) {
+    return <button className="btn btn-primary" type="button" onClick={() => setOpen(step)}>{label}</button>;
+  }
+
+  const bodies: Record<Step, () => ReactNode> = {
+    add: () => (
+      <div className="lab-new">
+        <p className="muted">Elio learns the editing (pace, shot order, moves), never the content.</p>
+        <label className="lab-drop">
+          <Upload size={20} />
+          <strong>{file ? file.name : "Choose a reel"}</strong>
+          <span className="muted">{file ? "Click to choose another" : "MP4 or MOV"}</span>
+          <input type="file" accept="video/*" aria-label="Reel to learn from" onChange={(e) => { setFile(e.target.files?.[0] || file); e.target.value = ""; }} />
+        </label>
+        <label className="field">
+          <span>Name (optional)</span>
+          <input value={newName} maxLength={60} onChange={(e) => setNewName(e.target.value)} />
+        </label>
+        <label className="lab-rights">
+          <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} />
+          <span>
+            I made this reel or have the right to use it. Elio keeps only measurements and a private contact sheet; the
+            video is deleted after the scan.
+          </span>
+        </label>
+        <button className="btn btn-primary" type="button" disabled={busy || !file || !rights} onClick={learn}>
+          {busy && <Loader2 size={15} className="spin" />} Learn this style
+        </button>
       </div>
-      {error && <div className="alert">{error}</div>}
-
-      <div className="lab-grid">
-        <aside className="lab-side">
-          <div className="panel lab-new">
-            <h4>Learn a new style</h4>
-            <label className="lab-drop">
-              <Upload size={18} />
-              <span>{file ? file.name : "Choose a reel (MP4, MOV)"}</span>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="video/*"
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
-              />
-            </label>
-            <input
-              className="input"
-              placeholder="Name (optional)"
-              value={newName}
-              maxLength={60}
-              onChange={(e) => setNewName(e.target.value)}
+    ),
+    saw: () => selected && (
+      <>
+        {selected.scan.typical_shot !== undefined && (
+          <dl className="lab-stats">
+            <Stat label="Typical shot" value={secs(selected.scan.typical_shot)} />
+            <Stat label="Cuts per 10 s" value={String(selected.scan.cuts_per_10s ?? "–")} />
+            <Stat label="Longest shot" value={secs(selected.scan.longest_shot)} />
+            <Stat
+              label="Speech"
+              value={
+                selected.reference.speech?.has_voice
+                  ? `${selected.reference.speech.words_per_sec} words/s`
+                  : selected.status === "scanning" ? "…" : "No voice"
+              }
             />
-            <label className="lab-rights">
-              <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} />
-              <span>
-                I made this reel or have the right to use it. Elio keeps only measurements and a private contact
-                sheet; the video is deleted after the scan.
-              </span>
-            </label>
-            <button className="btn btn-primary" type="button" disabled={busy || !file || !rights} onClick={learn}>
-              {busy ? <Loader2 size={15} className="spin" /> : <FlaskConical size={15} />} Learn this style
-            </button>
+            <Stat label="Still frames" value={pct(selected.scan.still_share)} />
+            <Stat label="Motion" value={String(selected.scan.motion ?? "–")} />
+            <Stat label="Brightness" value={pct(selected.look.brightness)} />
+            <Stat label="Captions sit" value={selected.look.caption_band || "–"} />
+          </dl>
+        )}
+        {!!selected.look.palette?.length && (
+          <div className="lab-palette" aria-label="Colours in the reel">
+            {selected.look.palette.map((c) => <span key={c} title={c} style={{ background: c }} />)}
           </div>
+        )}
+        {selected.sheet && (
+          <details className="lab-more">
+            <summary>Contact sheet: a frame after every cut and big move</summary>
+            <a href={`${media}${selected.sheet}`} target="_blank" rel="noreferrer">
+              <img className="lab-sheet" src={`${media}${selected.sheet}`} alt="Contact sheet of the reel" />
+            </a>
+          </details>
+        )}
+        {info && <div className="actions">{next("recipe", "See the recipe")}</div>}
+      </>
+    ),
+    recipe: () => selected && info && (
+      <>
+        <p className="lab-rule">{info.rule}</p>
+        <dl className="lab-facts">
+          <dt>Pace</dt><dd>{info.pace.label}, a change every {info.pace.shot[0]} to {info.pace.shot[1]} seconds</dd>
+          <dt>On camera</dt><dd><Order ids={[info.shots.opener, ...info.shots.cycle]} name={layoutName} /></dd>
+          <dt>No speaker</dt><dd><Order ids={[info.shots.no_face_opener, ...info.shots.no_face_cycle]} name={layoutName} /></dd>
+          <dt>Captions</dt><dd>{info.captions.preset}, {info.captions.words} words at a time; lines up to {info.pace_full.line_words} words</dd>
+          <dt>Look</dt><dd>{info.skin} design, {info.grade} colour (swap for your brand)</dd>
+        </dl>
+        {!!info.moves.length && (
+          <details className="lab-more">
+            <summary>Editing moves ({info.moves.length})</summary>
+            <ul className="lab-moves">
+              {info.moves.map((m, i) => (
+                <li key={i}>
+                  On <b>{TRIGGER_LABEL[m.when] || m.when}</b>: {moveLabel(m.do, layoutName)}
+                  {m.note && <span className="muted"> ({m.note})</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {!!selected.evidence.length && (
+          <details className="lab-more">
+            <summary>How each part was decided</summary>
+            <p className="muted">Drafted by {selected.reader === "model" ? "a vision model" : "rules (no AI model set)"}.</p>
+            <div className="lab-evidence">
+              <table><tbody>{selected.evidence.map((e, i) => <EvidenceRow key={i} e={e} />)}</tbody></table>
+            </div>
+          </details>
+        )}
+        <details className="lab-more">
+          <summary>Edit the recipe by hand</summary>
+          <textarea className="lab-yaml" spellCheck={false} aria-label="Recipe" value={yaml} onChange={(e) => setYaml(e.target.value)} />
+          <div className="lab-row">
+            <button className="btn btn-secondary" type="button" disabled={locked} onClick={saveYaml}>Save recipe</button>
+            {yamlMsg && <span className={yamlMsg.startsWith("Saved") ? "lab-good" : "lab-err"} role="status">{yamlMsg}</span>}
+          </div>
+        </details>
+        <div className="actions">{next("try", latest ? "See the test" : "Try it on footage")}</div>
+      </>
+    ),
+    try: () => selected && (
+      <>
+        {latest ? <TryResult key={`${latest.reel_id}-${latest.n}`} t={latest} earlier={selected.tries.slice(0, -1)} /> : (
+          <p className="muted">Elio edits footage with this recipe, then measures the result against the reel. If the pace is off, it corrects the recipe once.</p>
+        )}
+        <div className="lab-row">
+          <select value={tryOn} onChange={(e) => setTryOn(e.target.value)} aria-label="Footage to try it on">
+            {footage.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.id === "sample" ? f.title : `${f.title} (${f.mode.replace("_", " ")}${f.seconds ? `, ${f.seconds}s` : ""})`}
+              </option>
+            ))}
+          </select>
+          <button className={`btn ${latest ? "btn-secondary" : "btn-primary"}`} type="button" disabled={locked} onClick={() => act("/try", { footage: tryOn })}>
+            {selected.status === "trying" && <Loader2 size={15} className="spin" />}
+            {selected.status === "trying" ? "Trying it…" : latest ? "Try again" : "Try it"}
+          </button>
+          {info && !working && (latest ? next("save", saved ? "Next" : "Save this style") : (
+            <button className="btn btn-ghost" type="button" onClick={() => setOpen("save")}>Skip the test</button>
+          ))}
+        </div>
+      </>
+    ),
+    save: () => saved ? (
+      <>
+        <p>Saved to My styles. It comes first in the list for the kinds of video it fits.</p>
+        <div className="actions">
+          <button className="btn btn-primary" type="button" onClick={() => { setPickedStyle(selected!.style_id); setPage("home"); }}>Make a video with it</button>
+        </div>
+      </>
+    ) : (
+      <div className="lab-row">
+        <input value={saveName} maxLength={60} onChange={(e) => setSaveName(e.target.value)} placeholder="Style name" aria-label="Style name" />
+        <button className="btn btn-primary" type="button" disabled={locked} onClick={() => act("/save", { name: saveName })}>Save to My styles</button>
+        {!selected?.tries.length && <span className="muted">Not tested yet, so the match is unknown.</span>}
+      </div>
+    ),
+  };
 
-          <div className="lab-list">
+  return (
+    <div className="page">
+      <StylesHead tab="lab" />
+      <div className="lab">
+        {!!labs.length && (
+          <div className="lab-picker" role="group" aria-label="Styles you are learning">
+            <button type="button" className={`lab-pick ${selectedId === NEW ? "on" : ""}`} aria-pressed={selectedId === NEW} onClick={() => setSelectedId(NEW)}>
+              <Plus size={15} /> New
+            </button>
             {labs.map((l) => (
-              <button
-                key={l.id}
-                type="button"
-                className={`lab-item ${l.id === selectedId ? "on" : ""}`}
-                onClick={() => setSelectedId(l.id)}
-              >
-                <span className="lab-item-name">{l.name}</span>
-                <span className={`lab-chip lab-${l.status}`}>
-                  {BUSY.has(l.status) && <Loader2 size={11} className="spin" />}
-                  {l.status === "saved" ? "My style" : l.status}
-                </span>
-                <span className="lab-item-meta">
-                  {l.info ? `${l.info.pace.label} · ${l.info.section_name}` : l.stage_detail || "…"}
-                  {l.tries.length > 0 && ` · ${l.tries[l.tries.length - 1].match.score}% match`}
-                </span>
+              <button key={l.id} type="button" className={`lab-pick ${l.id === selectedId ? "on" : ""}`} aria-pressed={l.id === selectedId} onClick={() => setSelectedId(l.id)}>
+                {BUSY.has(l.status) && <Loader2 size={13} className="spin" />}
+                {l.status === "saved" && <Check size={14} aria-label="Saved" />}
+                {l.status === "failed" && <span className="dot off" title="Failed" />}
+                {l.name}
               </button>
             ))}
-            {!labs.length && <p className="muted">No styles yet. Upload a reel to start.</p>}
           </div>
-        </aside>
-
-        {selected ? (
-          <section className="lab-main">
-            <div className="lab-head">
-              <div>
-                <h2>{selected.name}</h2>
-                <p className="muted">
-                  {BUSY.has(selected.status) && <Loader2 size={13} className="spin" />} {selected.stage_detail}
-                  {selected.reader && !BUSY.has(selected.status) &&
-                    ` · drafted by ${selected.reader === "model" ? "a vision model" : "rules (no AI model set)"}`}
-                </p>
-              </div>
-              <button className="btn btn-secondary" type="button" disabled={busy || BUSY.has(selected.status)} onClick={remove}>
-                <Trash2 size={15} /> Delete
-              </button>
+        )}
+        {error && <div className="alert" role="alert">{error}</div>}
+        {selected && (
+          <header className="lab-head">
+            <div>
+              <h2>{selected.name}</h2>
+              {working && <p className="muted" role="status"><Loader2 size={13} className="spin" /> {selected.stage_detail}</p>}
             </div>
-            {selected.error && <div className="alert">{selected.error}</div>}
+            <Menu items={[
+              { label: "Refresh", icon: RefreshCw, onClick: load },
+              { label: "Delete", icon: Trash2, danger: true, disabled: locked, onClick: () => setDeleting(true) },
+            ]} />
+          </header>
+        )}
+        {selected?.error && <div className="alert">{selected.error}</div>}
 
-            <ol className="lab-steps">
-              {STEPS.map((s, i) => {
-                const st = stepState(selected, s.id);
-                return (
-                  <li key={s.id} className={`lab-step ${st}`}>
-                    <span className="lab-step-dot">{st === "done" ? <Check size={12} /> : i + 1}</span>
-                    {s.label}
-                  </li>
-                );
-              })}
-            </ol>
-
-            {selected.scan.typical_shot !== undefined && (
-              <div className="panel">
-                <h4>What Elio measured</h4>
-                <div className="lab-stats">
-                  <Stat label="Typical shot" value={secs(selected.scan.typical_shot)} />
-                  <Stat label="Cuts per 10 s" value={String(selected.scan.cuts_per_10s ?? "–")} />
-                  <Stat label="Longest shot" value={secs(selected.scan.longest_shot)} />
-                  <Stat label="Still frames" value={pct(selected.scan.still_share)} />
-                  <Stat label="Motion" value={String(selected.scan.motion ?? "–")} />
-                  <Stat
-                    label="Speaking rate"
-                    value={
-                      selected.reference.speech?.has_voice
-                        ? `${selected.reference.speech.words_per_sec} words/s`
-                        : selected.status === "scanning" ? "…" : "no voice"
-                    }
-                  />
-                  <Stat label="Brightness" value={pct(selected.look.brightness)} />
-                  <Stat label="Captions sit" value={selected.look.caption_band || "–"} cap />
-                </div>
-                {!!selected.look.palette?.length && (
-                  <div className="lab-palette">
-                    {selected.look.palette.map((c) => (
-                      <span key={c} title={c} style={{ background: c }} />
-                    ))}
-                    <span className="muted">colours, from {selected.scan.seconds}s of video</span>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {selected.sheet && (
-              <div className="panel">
-                <h4>
-                  Contact sheet <span className="muted">· a frame after every cut and at each big move</span>
-                </h4>
-                <a href={`${media}${selected.sheet}`} target="_blank" rel="noreferrer">
-                  <img className="lab-sheet" src={`${media}${selected.sheet}`} alt="Contact sheet of the reference" />
-                </a>
-              </div>
-            )}
-
-            {info && (
-              <div className="panel">
-                <h4>The draft recipe</h4>
-                <blockquote className="lab-rule">{info.rule}</blockquote>
-                <div className="lab-facts">
-                  <span>
-                    <b>Kind</b> {info.section_name}
-                  </span>
-                  <span>
-                    <b>Pace</b> {info.pace.label}, a change every {info.pace.shot[0]}–{info.pace.shot[1]}s
-                  </span>
-                  <span>
-                    <b>Lines</b> up to {info.pace_full.line_words} words
-                  </span>
-                  <span>
-                    <b>Captions</b> {info.captions.preset}, {info.captions.words} words
-                  </span>
-                  <span>
-                    <b>Grade</b> {info.grade}
-                  </span>
-                  <span>
-                    <b>Look</b> {info.skin} (swap for your brand)
-                  </span>
-                </div>
-                <div className="lab-order">
-                  <b>Shot order with you on camera</b>
-                  <div>
-                    {[info.shots.opener, ...info.shots.cycle].map((l, i) => (
-                      <span key={i} className="ed-chip">
-                        {layoutName(l)}
-                      </span>
-                    ))}
-                  </div>
-                  <b>Without a speaker</b>
-                  <div>
-                    {[info.shots.no_face_opener, ...info.shots.no_face_cycle].map((l, i) => (
-                      <span key={i} className="ed-chip">
-                        {layoutName(l)}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <ul className="lab-moves">
-                  {info.moves.map((m, i) => (
-                    <li key={i}>
-                      On <b>{TRIGGER_LABEL[m.when] || m.when}</b>: {moveLabel(m.do, layoutName)}
-                      {m.note && <span className="muted"> · {m.note}</span>}
-                    </li>
-                  ))}
-                </ul>
-                {!!selected.evidence.length && (
-                  <details className="lab-evidence" open>
-                    <summary>How each part was decided</summary>
-                    <table>
-                      <tbody>
-                        {selected.evidence.map((e, i) => (
-                          <EvidenceRow key={i} e={e} />
-                        ))}
-                      </tbody>
-                    </table>
-                  </details>
-                )}
-                <details className="lab-yaml" open={yamlOpen} onToggle={(e) => setYamlOpen((e.target as HTMLDetailsElement).open)}>
-                  <summary>Edit the recipe by hand</summary>
-                  <textarea spellCheck={false} value={yaml} onChange={(e) => setYaml(e.target.value)} />
-                  <div className="lab-row">
-                    <button className="btn btn-secondary" type="button" disabled={busy || BUSY.has(selected.status)} onClick={saveYaml}>
-                      Save recipe
-                    </button>
-                    {yamlMsg && <span className={yamlMsg.startsWith("Saved") ? "settings-ok" : "lab-err"}>{yamlMsg}</span>}
-                  </div>
-                </details>
-              </div>
-            )}
-
-            {info && (
-              <div className="panel">
-                <h4>Try it on footage</h4>
-                <p className="muted">
-                  Elio edits the footage with this recipe, renders it, scans the render and compares it with the
-                  reference. If the pace is off it revises the recipe once and tries again.
-                </p>
-                <div className="lab-row">
-                  <select className="input" value={tryOn} onChange={(e) => setTryOn(e.target.value)}>
-                    {footage.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.id === "sample" ? f.title : `${f.title} (${f.mode.replace("_", " ")}${f.seconds ? `, ${f.seconds}s` : ""})`}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    className="btn btn-primary"
-                    type="button"
-                    disabled={busy || BUSY.has(selected.status)}
-                    onClick={() => act("/try", { footage: tryOn })}
-                  >
-                    {selected.status === "trying" ? <Loader2 size={15} className="spin" /> : null}
-                    {selected.status === "trying" ? selected.stage_detail : selected.tries.length ? "Try again" : "Try it"}
+        {!!selectedId && (
+          <ol className="lab-steps">
+            {STEPS.map((s, i) => {
+              const done = saved || i < at;
+              // a finished scan has nothing left to show in "Add a reel"; later steps wait for a recipe
+              const can = selected ? (i === 1 ? selected.scan.typical_shot !== undefined || !!selected.sheet : i > 1 && !!info) : i === 0;
+              const isOpen = can && open === s.id;
+              return (
+                <li key={s.id} className={`lab-step ${done ? "done" : i === at ? "now" : ""} ${isOpen ? "open" : ""}`} aria-current={i === at ? "step" : undefined}>
+                  <button type="button" className="lab-step-head" disabled={!can} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? "" : s.id)}>
+                    <span className="lab-step-dot">{done ? <Check size={13} aria-label="Done" /> : i + 1}</span>
+                    <strong>{s.label}</strong>
+                    <span className="lab-step-sum">{!isOpen && summary[s.id]}</span>
+                    {can && selected && <ChevronDown size={16} />}
                   </button>
-                </div>
-              </div>
-            )}
-
-            {latest && <TryResult key={`${latest.reel_id}-${latest.n}`} t={latest} earlier={selected.tries.slice(0, -1)} />}
-
-            {info && (
-              <div className="panel lab-save">
-                {selected.status === "saved" ? (
-                  <>
-                    <p>
-                      <Check size={15} /> In <b>My styles</b>. It shows first in the style picker on Home and in the
-                      editor.
-                    </p>
-                    <button className="btn btn-primary" type="button" onClick={() => setPage("home")}>
-                      Make a video with it
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <input
-                      className="input"
-                      value={saveName}
-                      maxLength={60}
-                      onChange={(e) => setSaveName(e.target.value)}
-                      placeholder="Style name"
-                    />
-                    <button
-                      className="btn btn-primary"
-                      type="button"
-                      disabled={busy || BUSY.has(selected.status)}
-                      onClick={() => act("/save", { name: saveName })}
-                    >
-                      Save to My styles
-                    </button>
-                    {!selected.tries.length && <span className="muted">Tip: try it first to check the match.</span>}
-                  </>
-                )}
-              </div>
-            )}
-          </section>
-        ) : (
-          <section className="lab-main lab-empty">
-            <FlaskConical size={36} />
-            <p>Upload a reel on the left. Elio measures its editing, drafts a recipe and renders a test.</p>
-          </section>
+                  {isOpen && <div className="lab-step-body">{bodies[s.id]()}</div>}
+                </li>
+              );
+            })}
+          </ol>
         )}
       </div>
+      {deleting && selected && (
+        <ConfirmDialog title={`Delete "${selected.name}"?`} confirm="Delete" onClose={() => setDeleting(false)} onConfirm={() => act("", undefined, "DELETE")}>
+          Its contact sheet, recipe and test results go for good.{saved && " It also leaves My styles."}
+        </ConfirmDialog>
+      )}
     </div>
   );
+}
+
+function Order({ ids, name }: { ids: string[]; name: (id: string) => string }) {
+  return <>{ids.map(name).join(" → ")}</>;
 }
 
 function moveLabel(action: string, name: (id: string) => string) {
@@ -490,13 +423,8 @@ function moveLabel(action: string, name: (id: string) => string) {
   return action;
 }
 
-function Stat({ label, value, cap }: { label: string; value: string; cap?: boolean }) {
-  return (
-    <div className="lab-stat">
-      <span>{label}</span>
-      <b className={cap ? "cap" : undefined}>{value}</b>
-    </div>
-  );
+function Stat({ label, value }: { label: string; value: string }) {
+  return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
 function EvidenceRow({ e }: { e: LabEvidence }) {
@@ -514,65 +442,34 @@ function EvidenceRow({ e }: { e: LabEvidence }) {
 
 function TryResult({ t, earlier }: { t: LabTry; earlier: LabTry[] }) {
   const m = t.match;
-  const video = `${API}/studio-media/${t.reel_id}/${t.media_token}/${t.video}`;
   const groups: Record<string, string> = { pace: "Editing pace", footage: "Depends on the footage", look: "Look" };
   return (
-    <div className="panel lab-result">
-      <div className="lab-result-head">
-        <div className={`lab-score ${m.score >= 80 ? "good" : m.score >= 65 ? "ok" : "low"}`}>
-          <b>{m.score}%</b>
-          <span>match</span>
-        </div>
-        <div>
-          <p className={m.within_pace ? "settings-ok" : "lab-err"}>
-            {m.within_pace ? "Within" : "Outside"} the style's pace range: shots scan at {m.shot.toFixed(2)}s, the
-            style wants {m.pace[0]}–{m.pace[1]}s.
-          </p>
-          <p className="muted">
-            Try {t.n} on {t.footage === "sample" ? "the Elio sample" : "your video"} · pace match {m.pace_score}%
-          </p>
-          {!!t.revision.length && (
-            <p className="lab-rev">
-              Revised automatically: {t.revision.join("; ")}.
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="lab-result-body">
-        <video src={video} controls playsInline preload="metadata" />
-        <div className="lab-metrics">
+    <div className="lab-result">
+      <video src={`${API}/studio-media/${t.reel_id}/${t.media_token}/${t.video}`} controls playsInline preload="metadata" />
+      <div className="lab-metrics">
+        <p className="lab-score"><b>{m.score}%</b> match</p>
+        <p className={m.within_pace ? "lab-good" : "lab-err"}>
+          {m.within_pace ? "Pace is right" : "Pace is off"}: a new shot every {m.shot.toFixed(2)}s, the style wants {m.pace[0]} to {m.pace[1]}s.
+        </p>
+        {!!t.revision.length && <p className="muted">Elio corrected the recipe: {t.revision.join("; ")}.</p>}
+        {m.notes.map((n, i) => <p key={i} className="muted">{n}</p>)}
+        <details className="lab-more">
+          <summary>All measurements</summary>
           {(["pace", "footage", "look"] as const).map((g) => (
             <div key={g}>
-              <h5>{groups[g]}</h5>
-              {m.parts
-                .filter((p) => p.group === g)
-                .map((p) => (
-                  <div key={p.key} className="lab-metric">
-                    <span>{p.label}</span>
-                    <span className="muted">
-                      {fmt(p, p.got)} <small>vs {fmt(p, p.ref)}</small>
-                    </span>
-                    <span className="lab-bar">
-                      <i style={{ width: `${p.score}%` }} />
-                    </span>
-                    <b>{p.score}</b>
-                  </div>
-                ))}
+              <h3>{groups[g]}</h3>
+              {m.parts.filter((p) => p.group === g).map((p) => (
+                <div key={p.key} className="lab-metric">
+                  <span>{p.label}</span>
+                  <span className="muted">{fmt(p, p.got)}, reel {fmt(p, p.ref)}</span>
+                  <b>{p.score}%</b>
+                </div>
+              ))}
             </div>
           ))}
-          {!!m.notes.length && (
-            <ul className="lab-notes">
-              {m.notes.map((n, i) => (
-                <li key={i}>{n}</li>
-              ))}
-            </ul>
-          )}
-          {!!earlier.length && (
-            <p className="muted">
-              Earlier: {earlier.map((e) => `try ${e.n} ${e.match.score}% (${e.match.shot.toFixed(2)}s)`).join(" · ")}
-            </p>
-          )}
-        </div>
+          <p className="muted">Pace overall {m.pace_score}%. Try {t.n}, on {t.footage === "sample" ? "the Elio sample" : "your video"}.</p>
+          {!!earlier.length && <p className="muted">Earlier: {earlier.map((e) => `try ${e.n}, ${e.match.score}%`).join("; ")}</p>}
+        </details>
       </div>
     </div>
   );

@@ -160,6 +160,13 @@ class SemanticMemory:
             logger.warning("Semantic retrieve skipped: %s", exc)
             return []
 
+    def forget(self, task_ids: list[str]) -> None:
+        """Remove what was remembered from these chats."""
+        try:
+            self._get_collection().delete(where={"task_id": {"$in": task_ids}})
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Semantic forget skipped: %s", exc)
+
     def list_all(self, limit: int = 50) -> list[dict[str, Any]]:
         if runtime_llm.resolve_embedding_provider() == "none":
             return []

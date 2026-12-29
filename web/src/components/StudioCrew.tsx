@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, RotateCcw, Save } from "lucide-react";
-import { api, CrewAgent } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, CrewAgent, errorText } from "../api";
+import { useToast } from "./ui";
 
 const LLM_AGENTS = new Set(["researcher", "scriptwriter", "director", "scene_builder", "reviewer", "analyst"]);
 const SETTING_LABELS: Record<string, string> = {
-  voice: "Voice (blank = the style's voice)",
+  voice: "Voice",
   rate: "Speaking speed (words per minute)",
+  max_pause: "Longest pause to keep (seconds)",
+  cut_fillers: "Cut ums and uhs",
+  music_volume: "Music volume (0 to 1)",
   max_budget_usd: "Max spend per reel (USD)",
   words_per_caption: "Words per caption",
   uppercase: "Uppercase captions",
@@ -36,8 +39,8 @@ function SettingField({
   if (name === "voice") {
     return (
       <div className="field">
-        <label>{label}</label>
-        <select value={value || ""} onChange={(e) => onChange(e.target.value)}>
+        <label htmlFor={`crew-${name}`}>{label}</label>
+        <select id={`crew-${name}`} value={value || ""} onChange={(e) => onChange(e.target.value)}>
           <option value="">Style default</option>
           {voices.map((v) => (
             <option key={v} value={v}>
@@ -51,8 +54,8 @@ function SettingField({
   if (name === "youtube_privacy") {
     return (
       <div className="field">
-        <label>{label}</label>
-        <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <label htmlFor={`crew-${name}`}>{label}</label>
+        <select id={`crew-${name}`} value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="private">Private</option>
           <option value="unlisted">Unlisted</option>
           <option value="public">Public</option>
@@ -62,209 +65,127 @@ function SettingField({
   }
   return (
     <div className="field">
-      <label>{label}</label>
+      <label htmlFor={`crew-${name}`}>{label}</label>
       <input
+        id={`crew-${name}`}
         type={typeof value === "number" ? "number" : "text"}
         value={value ?? ""}
-        step={name === "max_budget_usd" ? 0.5 : 1}
+        step={name === "max_budget_usd" ? 0.5 : name === "max_pause" || name === "music_volume" ? 0.05 : 1}
         onChange={(e) => onChange(typeof value === "number" ? Number(e.target.value) : e.target.value)}
       />
     </div>
   );
 }
 
+/** The agents that make every video, in working order, with the chosen one's controls beside the list. */
 export function StudioCrew() {
+  const toast = useToast();
   const [crew, setCrew] = useState<CrewAgent[]>([]);
   const [selectedId, setSelectedId] = useState("scriptwriter");
-  const [draft, setDraft] = useState<CrewAgent | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, CrewAgent>>({}); // unsaved edits survive switching agents
   const [voices, setVoices] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const detail = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async () => {
-    const list = await api<CrewAgent[]>("/v1/studio/crew");
-    setCrew(list);
-    return list;
-  }, []);
-
+  const load = useCallback(async () => setCrew(await api<CrewAgent[]>("/v1/studio/crew")), []);
   useEffect(() => {
-    load().catch((e) => setMsg(String(e.message || e)));
+    load().catch((e) => setError(errorText(e)));
     api<string[]>("/v1/studio/voices").then(setVoices).catch(() => undefined);
   }, [load]);
 
-  useEffect(() => {
-    const agent = crew.find((a) => a.id === selectedId);
-    setDraft(agent ? JSON.parse(JSON.stringify(agent)) : null);
-  }, [crew, selectedId]);
+  const saved = crew.find((a) => a.id === selectedId) || crew[0];
+  const draft = saved && (drafts[saved.id] || saved);
+  const edited = (a: CrewAgent) => {
+    const d = drafts[a.id];
+    return !!d && (d.instructions !== a.instructions || d.model !== a.model || JSON.stringify(d.settings) !== JSON.stringify(a.settings));
+  };
+  const patch = (part: Partial<CrewAgent>) => draft && setDrafts((all) => ({ ...all, [draft.id]: { ...draft, ...part } }));
 
-  const stages = useMemo(() => {
-    const out: { stage: string; agents: CrewAgent[] }[] = [];
-    for (const a of crew) {
-      const last = out[out.length - 1];
-      if (last && last.stage === a.stage) last.agents.push(a);
-      else out.push({ stage: a.stage, agents: [a] });
-    }
-    return out;
-  }, [crew]);
-
-  async function toggle(agent: CrewAgent) {
-    if (agent.required || agent.status !== "live") return;
+  async function run(work: () => Promise<unknown>, done: string, dropDraft = false) {
     setBusy(true);
+    setError("");
     try {
-      await api(`/v1/studio/crew/${agent.id}`, { method: "PUT", body: JSON.stringify({ enabled: !agent.enabled }) });
+      await work();
       await load();
-      setMsg(`${agent.name} is now ${agent.enabled ? "off" : "on"}`);
-    } catch (e: any) {
-      setMsg(String(e.message || e));
+      if (dropDraft) setDrafts(({ [saved.id]: _, ...rest }) => rest);
+      toast(done);
+    } catch (e) {
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
+  const put = (body: unknown) => api(`/v1/studio/crew/${saved.id}`, { method: "PUT", body: JSON.stringify(body) });
 
-  async function save() {
-    if (!draft) return;
-    setBusy(true);
-    try {
-      await api(`/v1/studio/crew/${draft.id}`, {
-        method: "PUT",
-        body: JSON.stringify({ instructions: draft.instructions, model: draft.model, settings: draft.settings }),
-      });
-      await load();
-      setMsg(`Saved ${draft.name}`);
-    } catch (e: any) {
-      setMsg(String(e.message || e));
-    } finally {
-      setBusy(false);
-    }
+  function choose(id: string) {
+    setSelectedId(id);
+    // stacked layout: the controls are below the list
+    if (window.innerWidth <= 900) requestAnimationFrame(() => detail.current?.scrollIntoView({ block: "start" }));
   }
 
-  async function reset() {
-    if (!draft) return;
-    setBusy(true);
-    try {
-      await api(`/v1/studio/crew/${draft.id}/reset`, { method: "POST" });
-      await load();
-      setMsg(`${draft.name} is back to its default`);
-    } catch (e: any) {
-      setMsg(String(e.message || e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const dirty = draft && JSON.stringify(draft) !== JSON.stringify(crew.find((a) => a.id === draft.id));
+  if (!crew.length) return error ? <div className="alert">{error}</div> : <div className="crew"><div className="skeleton crew-loading" /><div className="skeleton crew-loading" /></div>;
 
   return (
     <div className="crew">
-      <div className="topbar">
-        <div>
-          <h2>Studio crew</h2>
-          <p>The agents that make every reel, in the order they work. Switch them on or off and edit how they think.</p>
-        </div>
-      </div>
-      {msg && <div className={/^(Saved|.* is now|.* is back)/.test(msg) ? "settings-ok" : "alert"}>{msg}</div>}
-
-      <div className="crew-flow">
-        {stages.map((s, i) => (
-          <div key={s.stage} className="crew-stage">
-            <div className="crew-stage-name">
-              <span>{i + 1}</span> {s.stage}
-            </div>
-            {s.agents.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className={`crew-card ${selectedId === a.id ? "on" : ""} ${a.enabled && a.status === "live" ? "" : "off"}`}
-                onClick={() => setSelectedId(a.id)}
-              >
-                <strong>{a.name}</strong>
-                <span className={`pill ${a.status === "planned" ? "muted" : a.enabled ? "good" : "bad"}`}>
-                  {a.status === "planned" ? "coming soon" : a.enabled ? "active" : "off"}
-                </span>
-              </button>
-            ))}
-          </div>
+      <ol className="crew-list" aria-label="Agents in working order">
+        {crew.map((a) => (
+          <li key={a.id}>
+            <button type="button" className={`crew-row ${saved.id === a.id ? "on" : ""}`} aria-current={saved.id === a.id || undefined} onClick={() => choose(a.id)}>
+              <span className={`dot ${a.status === "live" && a.enabled ? "on" : ""}`} />
+              <span className="crew-name">{a.name}</span>
+              <small>{edited(a) ? "Unsaved" : a.status === "planned" ? "Coming soon" : a.enabled ? "" : "Off"}</small>
+            </button>
+          </li>
         ))}
-        {!crew.length && (
-          <div className="empty">
-            <Loader2 size={16} className="spin" /> Loading the crew…
+      </ol>
+
+      <div className="panel crew-detail" ref={detail}>
+        <div className="crew-head">
+          <div>
+            <h2>{draft.name}</h2>
+            <p className="muted">{draft.role}</p>
+          </div>
+          {saved.status === "planned" ? <span className="pill">Coming soon</span> : saved.required ? <span className="pill">Always on</span> : (
+            <label className="switch">
+              <span>{saved.enabled ? "On" : "Off"}</span>
+              <input type="checkbox" role="switch" aria-label={`${saved.name} on or off`} checked={saved.enabled} disabled={busy}
+                onChange={() => run(() => put({ enabled: !saved.enabled }), `${saved.name} is ${saved.enabled ? "off" : "on"}`)} />
+            </label>
+          )}
+        </div>
+        {error && <div className="alert">{error}</div>}
+        {saved.status === "planned" && <p className="muted">This agent isn't working yet. Anything you write here is kept for when it is.</p>}
+
+        {(draft.default_instructions || draft.instructions) && (
+          <div className="field">
+            <label htmlFor="crew-prompt">Instructions</label>
+            <textarea id="crew-prompt" className="crew-prompt" value={draft.instructions} onChange={(e) => patch({ instructions: e.target.value })} />
+          </div>
+        )}
+        {LLM_AGENTS.has(draft.id) && (
+          <div className="field">
+            <label htmlFor="crew-model">Model</label>
+            <input id="crew-model" value={draft.model} placeholder={draft.id === "scene_builder" ? "Claude's default" : "Same as in Settings"} onChange={(e) => patch({ model: e.target.value })} />
+          </div>
+        )}
+        {Object.entries(draft.settings).map(([k, v]) => (
+          <SettingField key={k} name={k} value={v} voices={voices} onChange={(nv) => patch({ settings: { ...draft.settings, [k]: nv } })} />
+        ))}
+        {!draft.default_instructions && !draft.instructions && !LLM_AGENTS.has(draft.id) && !Object.keys(draft.settings).length && (
+          <p className="muted">There is nothing to set up for this one.</p>
+        )}
+
+        {(edited(saved) || saved.customized) && (
+          <div className="save-bar">
+            {edited(saved) && <button type="button" className="btn btn-primary" disabled={busy}
+              onClick={() => run(() => put({ instructions: draft.instructions, model: draft.model, settings: draft.settings }), `${saved.name} saved`, true)}>Save changes</button>}
+            {edited(saved) && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setDrafts(({ [saved.id]: _, ...rest }) => rest)}>Discard</button>}
+            {saved.customized && <button type="button" className="btn btn-ghost" disabled={busy}
+              onClick={() => run(() => api(`/v1/studio/crew/${saved.id}/reset`, { method: "POST" }), `${saved.name} is back to its default`, true)}>Reset to default</button>}
           </div>
         )}
       </div>
-
-      {draft && (
-        <div className="panel crew-detail">
-          <div className="panel-head">
-            <h3>{draft.name}</h3>
-            <div className="actions">
-              {draft.customized && <span className="pill warn">edited</span>}
-              {draft.status === "planned" ? (
-                <span className="pill muted">not wired yet</span>
-              ) : draft.required ? (
-                <span className="pill good">always on</span>
-              ) : (
-                <label className="switch" title={draft.enabled ? "Turn off" : "Turn on"}>
-                  <input
-                    type="checkbox"
-                    checked={draft.enabled}
-                    disabled={busy}
-                    onChange={() => toggle(crew.find((a) => a.id === draft.id)!)}
-                  />
-                  <span>{draft.enabled ? "Active" : "Inactive"}</span>
-                </label>
-              )}
-            </div>
-          </div>
-          <p className="muted">{draft.role}</p>
-          {draft.status === "planned" && (
-            <div className="settings-active">
-              This agent is on the roadmap. You can already shape its instructions; it will use them once it is
-              wired into the pipeline.
-            </div>
-          )}
-
-          {(draft.default_instructions || draft.instructions) && (
-            <div className="field">
-              <label>Instructions (its prompt)</label>
-              <textarea
-                className="crew-prompt"
-                value={draft.instructions}
-                onChange={(e) => setDraft({ ...draft, instructions: e.target.value })}
-              />
-            </div>
-          )}
-
-          {LLM_AGENTS.has(draft.id) && (
-            <div className="field">
-              <label>Model override</label>
-              <input
-                value={draft.model}
-                placeholder={draft.id === "scene_builder" ? "blank = Claude default (e.g. claude-sonnet-5-5)" : "blank = Settings default"}
-                onChange={(e) => setDraft({ ...draft, model: e.target.value })}
-              />
-            </div>
-          )}
-
-          {Object.entries(draft.settings).map(([k, v]) => (
-            <SettingField
-              key={k}
-              name={k}
-              value={v}
-              voices={voices}
-              onChange={(nv) => setDraft({ ...draft, settings: { ...draft.settings, [k]: nv } })}
-            />
-          ))}
-
-          <div className="actions" style={{ marginTop: 12 }}>
-            <button type="button" className="btn btn-primary" disabled={busy || !dirty} onClick={save}>
-              <Save size={15} /> Save changes
-            </button>
-            <button type="button" className="btn btn-secondary" disabled={busy || !draft.customized} onClick={reset}>
-              <RotateCcw size={15} /> Reset to default
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

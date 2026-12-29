@@ -86,6 +86,24 @@ async def get_task(task_id: str) -> TaskRecord:
     return task
 
 
+@router.delete("/tasks/{task_id}")
+async def delete_task(task_id: str, actor: str = Depends(require_actor)) -> dict:
+    """Delete a whole chat. The activity log keeps a record that it existed."""
+    task = task_store.get(task_id)
+    if not task:
+        raise HTTPException(404, "Chat not found")
+    if task.status in {TaskStatus.planning, TaskStatus.executing, TaskStatus.reviewing, TaskStatus.synthesizing}:
+        raise HTTPException(409, "Elio is still replying. Delete this chat when it finishes.")
+    ids = task_store.delete_conversation(task_id)
+    for old in ids:
+        working_memory.clear(old)
+        working_memory.client.delete(*(f"{kind}:{old}" for kind in ("activity", "transcript", "trace", "tokens")))
+    semantic_memory.forget(ids)
+    audit_log.record(actor=actor, action="task.deleted", task_id=task_id, resource_type="task", resource_id=task_id,
+                     detail={"turns": len(ids)})
+    return {"deleted": ids}
+
+
 @router.get("/tasks/{task_id}/conversation", response_model=list[TaskRecord])
 async def get_conversation(task_id: str):
     if not task_store.get(task_id):

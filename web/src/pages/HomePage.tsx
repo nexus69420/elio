@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Clapperboard, Film, Loader2, Mic, Sparkles, Upload, Video, Wand2 } from "lucide-react";
-import { API, api, apiForm, apiText, errorText, Reel, StudioStyle, VideoMode } from "../api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, Clapperboard, Film, Loader2, Mic, Sparkles, Video, Wand2 } from "lucide-react";
+import { api, apiForm, errorText, type Reel, type StudioStyle, type VideoMode } from "../api";
+import { VideoThumb } from "../components/VideoThumb";
+import { videoState, videoTitle } from "../lib/videos";
 import { useWorkspace } from "../workspace/WorkspaceContext";
+import { FilePick } from "./home/FilePick";
+import { StyleStrip } from "./home/StyleStrip";
 
-export const STUDIO_FOCUS_KEY = "elio.studio.focus";
-export const EDITOR_FOCUS_KEY = "elio.editor.focus";
-export const STYLE_PICK_KEY = "elio.style.pick";
-
-const MODES: { id: VideoMode; title: string; blurb: string; icon: typeof Video }[] = [
-  { id: "talking_head", title: "Edit my video", blurb: "Your talking head: cuts, captions, zooms, cards, split screens, B-roll.", icon: Video },
-  { id: "voiceover", title: "Voice to video", blurb: "A voice note or podcast clip becomes a faceless video timed to you.", icon: Mic },
-  { id: "faceless", title: "Faceless from a prompt", blurb: "Elio writes, voices and animates the whole reel from one idea.", icon: Sparkles },
-  { id: "broll", title: "B-roll story", blurb: "A prompt plus your clips and photos: narrated, cut and captioned.", icon: Film },
+const MODES: { id: VideoMode; title: string; blurb: string; icon: typeof Video; missing: string; action: string }[] = [
+  { id: "talking_head", title: "Edit my video", blurb: "You, talking to camera", icon: Video, missing: "Add your video to continue", action: "Open in the editor" },
+  { id: "voiceover", title: "Voice to video", blurb: "A voice note or podcast clip", icon: Mic, missing: "Add your recording to continue", action: "Open in the editor" },
+  { id: "faceless", title: "Faceless", blurb: "Just an idea, Elio makes the rest", icon: Sparkles, missing: "Write your idea to continue", action: "Make this video" },
+  { id: "broll", title: "B-roll story", blurb: "An idea plus your clips", icon: Film, missing: "Write your story to continue", action: "Open in the editor" },
 ];
 
 const LANGUAGES = [
@@ -24,341 +24,183 @@ const LANGUAGES = [
   { id: "de", name: "German" },
 ];
 
-function FilePick({ label, accept, multiple, files, onFiles, hint }: {
-  label: string; accept: string; multiple?: boolean; files: File[]; onFiles: (f: File[]) => void; hint?: string;
-}) {
-  const [over, setOver] = useState(false);
-  return (
-    <label
-      className={`dropzone ${over ? "over" : ""} ${files.length ? "has" : ""}`}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        const list = Array.from(e.dataTransfer.files);
-        onFiles(multiple ? [...files, ...list] : list.slice(0, 1));
-      }}
-    >
-      <input
-        type="file"
-        accept={accept}
-        multiple={multiple}
-        onChange={(e) => {
-          const list = Array.from(e.target.files || []);
-          onFiles(multiple ? [...files, ...list] : list.slice(0, 1));
-          e.target.value = "";
-        }}
-      />
-      <Upload size={16} />
-      <div>
-        <strong>{label}</strong>
-        <span className="muted">
-          {files.length ? files.map((f) => f.name).join(", ") : hint || "Drop a file here or click to choose"}
-        </span>
-      </div>
-      {files.length > 0 && (
-        <button type="button" className="dz-clear" onClick={(e) => { e.preventDefault(); onFiles([]); }}>
-          Clear
-        </button>
-      )}
-    </label>
-  );
-}
-const PREVIEW_W = 252;
-const SCALE = PREVIEW_W / 1080;
-
-/** A style's example as Elio rendered it; it plays (muted) while its card is the selected one. */
-function ExampleClip({ style, playing }: { style: StudioStyle; playing: boolean }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    if (playing) v.play().catch(() => undefined);
-    else v.pause();
-  }, [playing]);
-  return (
-    <div className="style-preview" style={{ background: style.bg }}>
-      <video ref={ref} src={API + style.example!.video} poster={API + style.example!.poster} muted loop playsInline preload="none" />
-    </div>
-  );
-}
-
-/** Live, looping preview of a style: the real composition template with sample text. */
-function StylePreview({ style, live }: { style: StudioStyle; live: boolean }) {
-  const [html, setHtml] = useState("");
-  useEffect(() => {
-    if (!live || html) return;
-    let cancelled = false;
-    apiText(`/v1/studio/styles/${style.id}/preview`)
-      .then((h) => !cancelled && setHtml(h))
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [live, style.id, html]);
-  return (
-    <div className="style-preview" style={{ background: style.bg }}>
-      {live && html ? (
-        <iframe
-          title={`${style.name} preview`}
-          srcDoc={html}
-          sandbox="allow-scripts"
-          tabIndex={-1}
-          style={{ width: 1080, height: 1920, transform: `scale(${SCALE})` }}
-        />
-      ) : (
-        <div className="style-poster" style={{ color: style.accent }}>
-          {style.name}
-        </div>
-      )}
-    </div>
-  );
-}
+/** What has been filled in so far. It outlives the page, so a trip to Styles doesn't lose it. */
+type Draft = { mode: VideoMode; pick: string; prompt: string; source: File[]; broll: File[]; music: File[]; language: string };
+const BLANK: Draft = { mode: "talking_head", pick: "", prompt: "", source: [], broll: [], music: [], language: "" };
+let draft = BLANK;
 
 export function HomePage() {
-  const { setPage } = useWorkspace();
+  const { openVideo, setPage, goTo, pickedStyle, setPickedStyle } = useWorkspace();
   const [all, setStyles] = useState<StudioStyle[]>([]);
-  const [index, setIndex] = useState(0);
-  const [prompt, setPrompt] = useState("");
+  const [recent, setRecent] = useState<Reel[]>([]);
+  const [mode, setMode] = useState<VideoMode>(draft.mode);
+  const [pick, setPick] = useState(pickedStyle || draft.pick);
+  const [prompt, setPrompt] = useState(draft.prompt);
+  const [source, setSource] = useState(draft.source);
+  const [broll, setBroll] = useState(draft.broll);
+  const [music, setMusic] = useState(draft.music);
+  const [language, setLanguage] = useState(draft.language);
+  const [extras, setExtras] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [recent, setRecent] = useState<Reel[]>([]);
-  const [mode, setMode] = useState<VideoMode>("talking_head");
-  const [source, setSource] = useState<File[]>([]);
-  const [broll, setBroll] = useState<File[]>([]);
-  const [music, setMusic] = useState<File[]>([]);
-  const [language, setLanguage] = useState("");
-  const track = useRef<HTMLDivElement>(null);
-  const [pick, setPick] = useState(() => sessionStorage.getItem(STYLE_PICK_KEY) || "");
+
+  useEffect(() => { draft = { mode, pick, prompt, source, broll, music, language }; }, [mode, pick, prompt, source, broll, music, language]);
 
   // only styles that work with what the creator is starting from
   const styles = useMemo(() => all.filter((s) => !s.recipe || s.recipe.modes.includes(mode)), [all, mode]);
+  const selected = styles.find((s) => s.id === pick) || styles[0];
 
   useEffect(() => {
-    api<StudioStyle[]>("/v1/studio/styles").then(setStyles).catch((e) => setError(String(e.message || e)));
+    api<StudioStyle[]>("/v1/studio/styles").then(setStyles).catch((e) => setError(errorText(e)));
     api<Reel[]>("/v1/studio/reels?limit=6").then(setRecent).catch(() => undefined);
   }, []);
 
-  const selected = styles[index];
-
   useEffect(() => {
-    // keep the chosen style (from the Styles page, or the last card) when the list changes with the mode
-    if (!all.length) return;
-    const chosen = all.find((s) => s.id === pick);
-    if (chosen?.recipe && !chosen.recipe.modes.includes(mode) && sessionStorage.getItem(STYLE_PICK_KEY)) {
-      setMode(chosen.recipe.modes[0] as VideoMode);
-      return;
-    }
-    sessionStorage.removeItem(STYLE_PICK_KEY);
-    const i = Math.max(0, styles.findIndex((s) => s.id === pick));
-    setIndex(i);
-    const card = track.current?.children[i] as HTMLElement | undefined;
-    card?.scrollIntoView({ inline: "center", block: "nearest" });
-  }, [all, styles]);
+    // a style chosen on the Styles page decides how to start when it can't do the current way
+    if (!all.length || !pickedStyle) return;
+    const modes = all.find((s) => s.id === pickedStyle)?.recipe?.modes;
+    if (modes && !modes.includes(mode)) setMode(modes[0] as VideoMode);
+    setPickedStyle("");
+  }, [all, pickedStyle]);
 
-  const go = useCallback(
-    (next: number) => {
-      if (!styles.length) return;
-      const i = (next + styles.length) % styles.length;
-      setIndex(i);
-      setPick(styles[i].id);
-      const card = track.current?.children[i] as HTMLElement | undefined;
-      card?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-    },
-    [styles]
-  );
+  const current = MODES.find((m) => m.id === mode)!;
+  const fromFile = mode === "talking_head" || mode === "voiceover";
+  const ready = fromFile ? source.length > 0 : prompt.trim().length >= 3;
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "TEXTAREA" || tag === "INPUT") return;
-      if (e.key === "ArrowRight") go(index + 1);
-      if (e.key === "ArrowLeft") go(index - 1);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [go, index]);
+  function chooseMode(next: VideoMode) {
+    setMode(next);
+    setError("");
+    if (next === "talking_head") setSource((files) => files.filter((f) => !f.type.startsWith("audio/")));
+  }
+
+  const browse = useCallback(() => setPage("styles"), [setPage]);
 
   async function make() {
-    if (!selected) return;
+    if (!selected || !ready || busy) return;
     setBusy(true);
     setError("");
     try {
       if (mode === "faceless") {
-        if (prompt.trim().length < 3) return;
-        const reel = await api<Reel>("/v1/studio/reels", {
-          method: "POST",
-          body: JSON.stringify({ prompt: prompt.trim(), style: selected.id }),
-        });
-        sessionStorage.setItem(STUDIO_FOCUS_KEY, reel.id);
-        setPage("studio");
+        const made = await api<Reel>("/v1/studio/reels", { method: "POST", body: JSON.stringify({ prompt: prompt.trim(), style: selected.id }) });
+        draft = BLANK;
+        openVideo(made);
         return;
       }
       const form = new FormData();
       form.append("mode", mode);
       form.append("style", selected.id);
-      form.append("prompt", prompt.trim());
-      form.append("language", language);
-      if (source[0]) form.append("file", source[0]);
+      form.append("prompt", fromFile ? "" : prompt.trim());
+      form.append("language", fromFile ? language : "");
+      if (fromFile) form.append("file", source[0]);
       broll.forEach((f) => form.append("broll", f));
       if (music[0]) form.append("music", music[0]);
-      const reel = await apiForm<Reel>("/v1/studio/projects", form);
-      sessionStorage.setItem(EDITOR_FOCUS_KEY, reel.id);
-      setPage("editor");
-    } catch (e: any) {
+      const made = await apiForm<Reel>("/v1/studio/projects", form);
+      draft = BLANK;
+      openVideo(made);
+    } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
 
-  const ready =
-    mode === "faceless" ? prompt.trim().length >= 3
-    : mode === "broll" ? prompt.trim().length >= 3
-    : source.length > 0;
-
-  function openReel(r: Reel) {
-    if (r.mode && r.mode !== "faceless") {
-      sessionStorage.setItem(EDITOR_FOCUS_KEY, r.id);
-      setPage("editor");
-      return;
-    }
-    sessionStorage.setItem(STUDIO_FOCUS_KEY, r.id);
-    setPage("studio");
-  }
+  const brollPick = (label: string, hint: string) => (
+    <FilePick label={label} accept="video/*,image/*" multiple files={broll} onFiles={setBroll} hint={hint} />
+  );
+  const added = [fromFile && broll.length && "B-roll", music.length && "music", fromFile && language && LANGUAGES.find((l) => l.id === language)!.name.split(" ")[0]].filter(Boolean);
 
   return (
     <div className="page home">
-      <div className="home-hero">
-        <h1>What are we making today?</h1>
-        <p>Start from your footage, your voice, or just an idea. Then pick a look: every style below plays live.</p>
-      </div>
+      <h1>What are we making today?</h1>
 
-      <div className="mode-grid" role="tablist" aria-label="What are you starting with?">
+      <div className="mode-grid" role="group" aria-label="What are you starting with?">
         {MODES.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            role="tab"
-            aria-selected={mode === m.id}
-            className={`mode-card ${mode === m.id ? "on" : ""}`}
-            onClick={() => setMode(m.id)}
-          >
-            <m.icon size={20} />
-            <strong>{m.title}</strong>
-            <span>{m.blurb}</span>
+          <button key={m.id} type="button" aria-pressed={mode === m.id} className={`mode-card ${mode === m.id ? "on" : ""}`} onClick={() => chooseMode(m.id)}>
+            <m.icon size={20} strokeWidth={1.75} />
+            <span><strong>{m.title}</strong><small>{m.blurb}</small></span>
           </button>
         ))}
       </div>
 
-      <div className="carousel">
-        <button type="button" className="carousel-arrow left" onClick={() => go(index - 1)} aria-label="Previous style">
-          <ChevronLeft size={20} />
-        </button>
-        <div className="carousel-track" ref={track}>
-          {styles.map((s, i) => (
-            <button
-              key={s.id}
-              type="button"
-              className={`style-card ${i === index ? "on" : ""}`}
-              onClick={() => go(i)}
-              style={{ ["--accent" as any]: s.accent }}
-            >
-              {s.example && mode !== "faceless" ? (
-                <ExampleClip style={s} playing={i === index} />
-              ) : (
-                <StylePreview style={s} live={Math.abs(i - index) <= 2} />
+      <div className="panel home-create">
+        {fromFile ? (
+          <FilePick
+            big
+            label={mode === "talking_head" ? "Drop your video here, or click to choose" : "Drop your recording here, or click to choose"}
+            accept={mode === "talking_head" ? "video/*" : "audio/*,video/*"}
+            files={source}
+            onFiles={setSource}
+            hint={mode === "talking_head" ? "MP4 or MOV, up to 10 minutes" : "WAV, MP3 or M4A. From a video, Elio keeps only the sound."}
+          />
+        ) : (
+          <div className={`home-idea ${mode === "broll" ? "with-clips" : ""}`}>
+            <div className="home-prompt">
+              <textarea
+                aria-label="What is it about?"
+                value={prompt}
+                maxLength={4000}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder={selected ? `What is it about? For example: ${selected.sample_prompt}` : "What is it about?"}
+                onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) make(); }}
+              />
+              {selected && !prompt && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPrompt(selected.sample_prompt)}><Sparkles size={14} /> Use this example</button>
               )}
-              <div className="style-card-meta">
-                <strong>{s.name}</strong>
-                <span>{s.tagline}</span>
-              </div>
-            </button>
-          ))}
-          {!styles.length && !error && (
-            <div className="empty">
-              <Loader2 size={16} className="spin" /> Loading styles…
             </div>
-          )}
+            {mode === "broll" && brollPick("Your clips and photos", "Elio narrates over them")}
+          </div>
+        )}
+
+        {mode !== "faceless" && (
+          <div className="home-extras">
+            <button type="button" className="btn btn-ghost btn-sm" aria-expanded={extras} onClick={() => setExtras(!extras)}>
+              <ChevronDown size={15} className={extras ? "open" : ""} />
+              {added.length ? `Added: ${added.join(", ")}` : fromFile ? "Add B-roll, music or a language" : "Add music"}
+            </button>
+            {extras && (
+              <div className="home-extras-body">
+                {fromFile && brollPick("B-roll", "Clips or photos to cut away to")}
+                <FilePick label="Music" accept="audio/*" files={music} onFiles={setMusic} hint="Your own track, under the voice" />
+                {fromFile && (
+                  <select value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Spoken language">
+                    {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                  </select>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <StyleStrip styles={styles} value={selected?.id || ""} live={mode === "faceless"} onChange={setPick} onBrowse={browse} />
+
+        {error && <div className="alert" role="alert">{error}</div>}
+        <div className="home-go">
+          {!ready && <span className="muted" id="home-missing">{current.missing}</span>}
+          <button type="button" className="btn btn-primary btn-lg" disabled={busy || !ready || !selected} aria-describedby={ready ? undefined : "home-missing"} onClick={make}>
+            {busy ? <Loader2 size={17} className="spin" /> : mode === "faceless" ? <Wand2 size={17} /> : <Clapperboard size={17} />}
+            {!busy ? current.action : mode === "faceless" ? "Starting…" : "Uploading…"}
+          </button>
         </div>
-        <button type="button" className="carousel-arrow right" onClick={() => go(index + 1)} aria-label="Next style">
-          <ChevronRight size={20} />
-        </button>
       </div>
 
-      {selected && (
-        <div className="panel home-compose" style={{ ["--accent" as any]: selected.accent }}>
-          <div className="home-compose-head">
-            <span className="style-dot" style={{ background: selected.accent }} />
-            <div>
-              <strong>{selected.name}</strong>
-              <p className="muted">{selected.description}</p>
-            </div>
-          </div>
-          {(mode === "talking_head" || mode === "voiceover") && (
-            <div className="compose-files">
-              <FilePick
-                label={mode === "talking_head" ? "Your video" : "Your voice recording"}
-                accept={mode === "talking_head" ? "video/*" : "audio/*,video/*"}
-                files={source}
-                onFiles={setSource}
-                hint={mode === "talking_head" ? "MP4 or MOV, up to 10 minutes. Stays on this computer." : "WAV, MP3 or M4A (or a video: we keep the sound)."}
-              />
-              <div className="compose-row">
-                <FilePick label="B-roll (optional)" accept="video/*,image/*" multiple files={broll} onFiles={setBroll} hint="Clips or photos to cut away to" />
-                <FilePick label="Music (optional)" accept="audio/*" files={music} onFiles={setMusic} hint="Your own track; it sits under your voice" />
-              </div>
-              <select value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Language">
-                {LANGUAGES.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select>
-            </div>
-          )}
-          {(mode === "faceless" || mode === "broll") && (
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder={`What is it about? e.g. ${selected.sample_prompt}`}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) make();
-              }}
-            />
-          )}
-          {mode === "broll" && (
-            <div className="compose-row">
-              <FilePick label="Your B-roll" accept="video/*,image/*" multiple files={broll} onFiles={setBroll} hint="Clips and photos; Elio narrates over them" />
-              <FilePick label="Music (optional)" accept="audio/*" files={music} onFiles={setMusic} />
-            </div>
-          )}
-          <div className="home-compose-actions">
-            {(mode === "faceless" || mode === "broll") && (
-              <button type="button" className="btn btn-secondary" onClick={() => setPrompt(selected.sample_prompt)}>
-                <Sparkles size={15} /> Try the sample idea
-              </button>
-            )}
-            <button type="button" className="btn btn-primary" disabled={busy || !ready} onClick={make}>
-              {busy ? <Loader2 size={15} className="spin" /> : mode === "faceless" ? <Wand2 size={15} /> : <Clapperboard size={15} />}
-              {busy && mode !== "faceless" ? " Uploading…" : mode === "faceless" ? " Make this reel" : " Open in the editor"}
-            </button>
-          </div>
-          {error && <div className="alert">{error}</div>}
-        </div>
-      )}
-
       {recent.length > 0 && (
-        <div className="home-recent">
-          <h3>Recent videos</h3>
-          <div className="home-recent-row">
-            {recent.map((r) => (
-              <button key={r.id} type="button" className="recent-card" onClick={() => openReel(r)}>
-                <strong>{r.storyboard?.title || r.prompt}</strong>
-                <span className="muted">
-                  {all.find((s) => s.id === r.style)?.name || r.style} · {r.status}
-                </span>
-              </button>
-            ))}
+        <section className="home-recent">
+          <div className="home-look-head">
+            <h2 className="section-title">Continue</h2>
+            <div className="home-look-nav"><button type="button" className="btn btn-ghost btn-sm" onClick={() => goTo("studio")}>All videos</button></div>
           </div>
-        </div>
+          <div className="home-recent-row">
+            {recent.map((r) => {
+              const state = videoState(r);
+              return (
+                <button key={r.id} type="button" className="recent-card" onClick={() => openVideo(r)}>
+                  <VideoThumb reel={r} />
+                  <span><strong>{videoTitle(r)}</strong><small className={state.tone}>{state.label}</small></span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
       )}
     </div>
   );

@@ -1,36 +1,37 @@
-import { useEffect, useRef, useState } from "react";
-import { FlaskConical, Loader2, Volume2, VolumeX, Wand2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Search, Volume2, VolumeX, X } from "lucide-react";
 import { API, api, errorText, StudioStyle } from "../api";
+import { Dialog, EmptyState, Segmented } from "../components/ui";
 import { useWorkspace } from "../workspace/WorkspaceContext";
-import { STYLE_PICK_KEY } from "./HomePage";
+import { StylesHead } from "./styles/StylesHead";
 
+const STARTS = [
+  { id: "", label: "All" },
+  { id: "talking_head", label: "My video" },
+  { id: "voiceover", label: "My voice" },
+  { id: "faceless", label: "Just an idea" },
+  { id: "broll", label: "My B-roll" },
+];
 const SECTIONS = ["talking_head", "faceless", "story", "tutorial", "promo"];
-const BLURB: Record<string, string> = {
-  talking_head: "You on camera; the edit does the rest.",
-  faceless: "A voice, pictures and cards. No camera needed.",
-  story: "Told in order, held a little longer.",
-  tutorial: "One step at a time, easy to follow and save.",
-  promo: "Launches, offers and products.",
-};
+
+const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function StyleCard({ style, onOpen }: { style: StudioStyle; onOpen: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
-  const play = () => video.current?.play().catch(() => undefined);
+  const play = () => { if (!calm()) video.current?.play().catch(() => undefined); };
   const stop = () => {
-    if (!video.current) return;
+    if (!video.current || video.current.paused) return;
     video.current.pause();
     video.current.load(); // back to the poster
   };
   return (
-    <button type="button" className="cat-card" onClick={onOpen} onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop}
-      style={{ ["--accent" as any]: style.accent }}>
+    <button type="button" className="cat-card" onClick={onOpen} onMouseEnter={play} onMouseLeave={stop} onFocus={play} onBlur={stop}>
       <div className="cat-media" style={{ background: style.bg }}>
         {style.example ? (
-          <video ref={video} src={API + style.example.video} poster={API + style.example.poster} muted loop playsInline preload="none" />
+          <video ref={video} src={API + style.example.video} poster={API + style.example.poster} muted loop playsInline preload="none" tabIndex={-1} />
         ) : (
-          <div className="style-poster" style={{ color: style.accent }}>{style.name}</div>
+          <div className="cat-poster" style={{ color: style.accent }}>{style.name}</div>
         )}
-        {style.recipe && <span className="cat-pace">{style.recipe.pace.label}</span>}
       </div>
       <strong>{style.name}</strong>
       <span className="muted">{style.tagline}</span>
@@ -40,102 +41,121 @@ function StyleCard({ style, onOpen }: { style: StudioStyle; onOpen: () => void }
 
 function StyleDetail({ style, onClose, onUse }: { style: StudioStyle; onClose: () => void; onUse: () => void }) {
   const [muted, setMuted] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
   const recipe = style.recipe;
-  const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    close.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      before?.focus();
-    };
+    const v = video.current;
+    if (!v) return;
+    let open = true;
+    v.play().catch(() => {
+      if (!open) return;
+      setMuted(true); // the browser refused sound: play silently, the button turns it on
+      v.muted = true;
+      v.play().catch(() => undefined);
+    });
+    return () => { open = false; };
   }, []);
   return (
-    <div className="cat-overlay" onClick={onClose}>
-      <div className="cat-detail panel" role="dialog" aria-modal="true" aria-label={style.name} onClick={(e) => e.stopPropagation()}>
-        <div className="cat-player" style={{ background: style.bg }}>
-          {style.example ? (
-            <>
-              <video src={API + style.example.video} poster={API + style.example.poster} autoPlay loop playsInline muted={muted} />
-              <button type="button" className="cat-mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
-                {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-              </button>
-            </>
-          ) : (
-            <div className="style-poster" style={{ color: style.accent }}>{style.name}</div>
-          )}
-        </div>
-        <div className="cat-info">
-          <button type="button" ref={close} className="cat-close" onClick={onClose} aria-label="Close"><X size={16} /></button>
-          <h2>{style.name}</h2>
-          <p>{style.description}</p>
-          {recipe && (
-            <>
-              <h4>The rule</h4>
-              <p>{recipe.rule}</p>
-              <h4>Bring</h4>
-              <p>{recipe.footage}</p>
-              <h4>Good for</h4>
-              <p>{recipe.fits.join(", ")}</p>
-              <h4>Pace</h4>
-              <p>{recipe.pace.label}: a change every {recipe.pace.shot[0]} to {recipe.pace.shot[1]} seconds</p>
-              <h4>Never</h4>
-              <p>{recipe.never.join("; ")}</p>
-            </>
-          )}
-          {style.example && <p className="muted">Example edited and rendered by Elio, on footage and a presenter drawn in code.</p>}
-          <button type="button" className="btn btn-primary" onClick={onUse}><Wand2 size={15} /> Use this style</button>
-        </div>
+    <Dialog label={style.name} onClose={onClose} className="dialog cat-detail">
+      <button type="button" className="icon-btn cat-close" onClick={onClose} aria-label="Close"><X size={18} /></button>
+      <div className="cat-player" style={{ background: style.bg }}>
+        {style.example ? (
+          <>
+            <video ref={video} src={API + style.example.video} poster={API + style.example.poster} loop playsInline muted={muted} />
+            <button type="button" className="cat-mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
+              {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+          </>
+        ) : (
+          <div className="cat-poster" style={{ color: style.accent }}>{style.name}</div>
+        )}
       </div>
-    </div>
+      <div className="cat-info">
+        <h2>{style.name}</h2>
+        <p>{style.description}</p>
+        {recipe && (
+          <dl>
+            <dt>How it edits</dt>
+            <dd>{recipe.rule}</dd>
+            <dt>Pace</dt>
+            <dd>{recipe.pace.label}, a change every {recipe.pace.shot[0]} to {recipe.pace.shot[1]} seconds</dd>
+            <dt>You bring</dt>
+            <dd>{recipe.footage}</dd>
+            {recipe.fits.length > 0 && <><dt>Good for</dt><dd>{recipe.fits.join(", ")}</dd></>}
+            {recipe.never.length > 0 && <><dt>Avoids</dt><dd>{recipe.never.join(", ")}</dd></>}
+          </dl>
+        )}
+        <button type="button" className="btn btn-primary btn-lg" onClick={onUse}>Use this style</button>
+      </div>
+    </Dialog>
   );
 }
 
 export function StylesPage() {
-  const { setPage } = useWorkspace();
+  const { setPage, setPickedStyle } = useWorkspace();
   const [styles, setStyles] = useState<StudioStyle[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<StudioStyle | null>(null);
+  const [start, setStart] = useState("");
+  const [kind, setKind] = useState("");
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     api<StudioStyle[]>("/v1/studio/styles").then(setStyles).catch((e) => setError(errorText(e)));
   }, []);
 
-  function use(style: StudioStyle) {
-    sessionStorage.setItem(STYLE_PICK_KEY, style.id);
-    setPage("home");
+  const kinds = useMemo(() => {
+    const names = new Map((styles || []).map((s) => [s.recipe?.section, s.recipe?.section_name]));
+    return SECTIONS.filter((id) => names.has(id)).map((id) => ({ id, name: names.get(id) }));
+  }, [styles]);
+
+  const shown = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return (styles || [])
+      .filter((s) => {
+        if (start && s.recipe && !s.recipe.modes.includes(start)) return false;
+        if (kind === "mine" ? !s.mine : kind && s.recipe?.section !== kind) return false;
+        const text = [s.name, s.tagline, s.description, s.recipe?.section_name, ...(s.recipe?.fits || [])].join(" ").toLowerCase();
+        return words.every((w) => text.includes(w));
+      })
+      .sort((a, b) => Number(!!b.mine) - Number(!!a.mine));
+  }, [styles, start, kind, query]);
+
+  function clear() {
+    setStart("");
+    setKind("");
+    setQuery("");
   }
 
-  const mine = (styles || []).filter((s) => s.mine);
-  const groups = SECTIONS.map((id) => ({ id, items: (styles || []).filter((s) => !s.mine && s.recipe?.section === id) }));
-
   return (
-    <div className="page catalogue">
-      <div className="topbar">
-        <div>
-          <h1>Styles</h1>
-          <p>Each one is a way of editing, not only a look. Hover to play an example, or open it for sound.</p>
-        </div>
-        <button type="button" className="btn btn-secondary" onClick={() => setPage("lab")}><FlaskConical size={15} /> Learn one from a reel</button>
+    <div className="page">
+      <StylesHead tab="styles" />
+      <div className="cat-filters">
+        <Segmented label="What you start from" options={STARTS} value={start} onChange={setStart} />
+        <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind of video">
+          <option value="">Every kind</option>
+          {styles?.some((s) => s.mine) && <option value="mine">My styles</option>}
+          {kinds.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+        </select>
+        <label className="cat-search">
+          <Search size={15} />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search styles" aria-label="Search styles" />
+        </label>
       </div>
       {error && <div className="alert">{error}</div>}
-      {!styles && !error && <div className="empty"><Loader2 size={16} className="spin" /> Loading styles…</div>}
-      {mine.length > 0 && (
-        <section>
-          <h2>My styles</h2>
-          <div className="cat-grid">{mine.map((s) => <StyleCard key={s.id} style={s} onOpen={() => setOpen(s)} />)}</div>
-        </section>
+      {!styles && !error && (
+        <div className="cat-grid" aria-label="Loading styles">
+          {Array.from({ length: 12 }, (_, i) => <div key={i} className="cat-media skeleton" />)}
+        </div>
       )}
-      {groups.filter((g) => g.items.length).map((g) => (
-        <section key={g.id}>
-          <h2>{g.items[0].recipe!.section_name}</h2>
-          <p className="muted">{BLURB[g.id]}</p>
-          <div className="cat-grid">{g.items.map((s) => <StyleCard key={s.id} style={s} onOpen={() => setOpen(s)} />)}</div>
-        </section>
+      {styles && (shown.length ? (
+        <div className="cat-grid">{shown.map((s) => <StyleCard key={s.id} style={s} onOpen={() => setOpen(s)} />)}</div>
+      ) : (
+        <EmptyState icon={Search} title="No styles match" actions={<button type="button" className="btn btn-secondary" onClick={clear}>Clear filters</button>}>
+          Try another word, or teach Elio the look you want in Style Lab.
+        </EmptyState>
       ))}
-      {open && <StyleDetail style={open} onClose={() => setOpen(null)} onUse={() => use(open)} />}
+      {open && <StyleDetail style={open} onClose={() => setOpen(null)} onUse={() => { setPickedStyle(open.id); setPage("home"); }} />}
     </div>
   );
 }

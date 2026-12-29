@@ -184,6 +184,7 @@ class Edit(BaseModel):
 class Reel(BaseModel):
     id: str = Field(default_factory=lambda: f"reel_{uuid.uuid4().hex[:12]}")
     prompt: str
+    name: str = ""  # the creator's own title; empty = show the generated title or the prompt
     style: str = "kinetic"
     parent_id: str = ""
     revision_note: str = ""

@@ -20,6 +20,7 @@ import {
   api,
   ApiConnectionError,
   ApiHttpError,
+  errorText,
   getActor,
   getApiToken,
   preview,
@@ -28,13 +29,30 @@ import {
 } from "../api";
 import { Intensity, resolveTaskOptions } from "../lib/intensity";
 
-export type Page = "home" | "chat" | "editor" | "studio" | "styles" | "lab" | "tasks" | "connections" | "agents" | "settings";
+export type Page = "home" | "chat" | "editor" | "studio" | "styles" | "lab" | "connections" | "agents" | "settings";
+const PAGES: Page[] = ["home", "chat", "editor", "studio", "styles", "lab", "connections", "agents", "settings"];
+
+/** Where the app is, as kept in the address bar: ?page=editor&video=reel_1 (or &chat=task_1). */
+function readPlace() {
+  const q = new URLSearchParams(window.location.search);
+  const page = q.get("page") as Page;
+  return { page: PAGES.includes(page) ? page : q.get("chat") ? ("chat" as Page) : ("home" as Page), video: q.get("video") || "", chat: q.get("chat") || "" };
+}
 
 const RUNNING = ["queued", "planning", "executing", "reviewing", "synthesizing"] as const;
 
 type WorkspaceValue = {
   page: Page;
   setPage: (p: Page) => void;
+  /** The video the Editor or Studio is showing. Kept in the address. */
+  videoId: string;
+  setVideoId: (id: string) => void;
+  /** Go to a video where it is worked on: its Editor, or Studio for a faceless one. */
+  goTo: (p: Page) => void;
+  openVideo: (reel: { id: string; mode?: string }) => void;
+  /** A style chosen on the Styles page for the next video; Home reads it, then clears it. */
+  pickedStyle: string;
+  setPickedStyle: (id: string) => void;
   health: Health | null;
   tasks: Task[];
   approvals: Approval[];
@@ -54,6 +72,8 @@ type WorkspaceValue = {
   resolve: (id: string, action: string, extra?: Record<string, string>) => Promise<void>;
   pendingForSelected: Approval[];
   hasActiveRuns: boolean;
+  /** Delete a whole chat (every turn). Throws with the reason when Elio is still replying. */
+  deleteChat: (id: string) => Promise<void>;
   connectedCount: number;
   // agents
   agentsConfig: AgentsConfig | null;
@@ -92,6 +112,8 @@ type WorkspaceValue = {
   patchConnectorConfig: (id: string, key: string, value: string) => void;
   // settings
   llmSettings: LLMSettings | null;
+  /** The model settings shown differ from the saved ones. */
+  llmDirty: boolean;
   openrouterKeyDraft: string;
   setOpenrouterKeyDraft: (v: string) => void;
   connectOpenrouter: () => Promise<void>;
@@ -131,17 +153,50 @@ export function useWorkspace() {
 }
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const [page, setPage] = useState<Page>("home");
+  const [page, setPage] = useState<Page>(() => readPlace().page);
   const [health, setHealth] = useState<Health | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
-  const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get("chat") || "");
+  const [selectedId, setSelectedId] = useState(() => readPlace().chat);
+  const [videoId, setVideoId] = useState(() => readPlace().video);
+  const [pickedStyle, setPickedStyle] = useState("");
+  const shownPage = useRef(page);
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (selectedId) url.searchParams.set("chat", selectedId);
-    else url.searchParams.delete("chat");
-    window.history.replaceState(null, "", url);
-  }, [selectedId]);
+    const put = (key: string, value: string) => (value ? url.searchParams.set(key, value) : url.searchParams.delete(key));
+    put("page", page === "home" ? "" : page);
+    put("chat", page === "chat" ? selectedId : "");
+    put("video", page === "editor" || page === "studio" ? videoId : "");
+    if (url.href === window.location.href) { shownPage.current = page; return; }
+    // Back returns to the previous page, and from a video in Studio to the library; switching chats is not a step
+    const openedInStudio = page === "studio" && new URLSearchParams(window.location.search).get("video") !== (videoId || null);
+    if (shownPage.current !== page || openedInStudio) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+    shownPage.current = page;
+  }, [page, selectedId, videoId]);
+  useEffect(() => {
+    function onBack() {
+      const place = readPlace();
+      shownPage.current = place.page;
+      setPage(place.page);
+      if (place.page === "chat") setSelectedId(place.chat);
+      if (place.page === "editor" || place.page === "studio") setVideoId(place.video);
+    }
+    window.addEventListener("popstate", onBack);
+    return () => window.removeEventListener("popstate", onBack);
+  }, []);
+  const lastEdited = useRef("");
+  useEffect(() => { if (page === "editor" && videoId) lastEdited.current = videoId; }, [page, videoId]);
+  /** Menu navigation: Studio opens its library, the Editor the video last worked on. */
+  const goTo = useCallback((next: Page) => {
+    if (next === "studio") setVideoId("");
+    if (next === "editor") setVideoId((id) => lastEdited.current || id);
+    setPage(next);
+  }, []);
+  const openVideo = useCallback((reel: { id: string; mode?: string }) => {
+    setVideoId(reel.id);
+    setPage(reel.mode && reel.mode !== "faceless" ? "editor" : "studio");
+  }, []);
   const [error, setError] = useState("");
   const [connectionIssue, setConnectionIssue] = useState("");
   const [workspaceWarnings, setWorkspaceWarnings] = useState<string[]>([]);
@@ -153,6 +208,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [resolvingId, setResolvingId] = useState("");
 
   const [llmSettings, setLlmSettings] = useState<LLMSettings | null>(null);
+  const [savedLlm, setSavedLlm] = useState("");
+  const storeLlmSettings = useCallback((v: LLMSettings) => { setLlmSettings(v); setSavedLlm(JSON.stringify(v)); }, []);
   const [openaiKeyDraft, setOpenaiKeyDraft] = useState("");
   const [openrouterKeyDraft, setOpenrouterKeyDraft] = useState("");
   const [anthropicKeyDraft, setAnthropicKeyDraft] = useState("");
@@ -207,9 +264,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [connectors]
   );
 
+  const llmDirty = !!llmSettings && (JSON.stringify(llmSettings) !== savedLlm || !!(openaiKeyDraft || openrouterKeyDraft || anthropicKeyDraft).trim());
+
+  const deleted = useRef(new Set<string>());
   const applyTasks = useCallback((t: Task[]) => {
-    setTasks(t);
+    setTasks(t.filter((x) => !deleted.current.has(x.id))); // a poll that began before a delete still lists that chat
   }, []);
+
+  const deleteChat = useCallback(async (id: string) => {
+    let gone: string[];
+    try {
+      gone = (await api<{ deleted: string[] }>(`/v1/tasks/${id}`, { method: "DELETE" })).deleted;
+    } catch (e) {
+      throw new Error(errorText(e));
+    }
+    gone.forEach((x) => deleted.current.add(x));
+    setTasks((prev) => prev.filter((t) => !deleted.current.has(t.id)));
+    setApprovals((prev) => prev.filter((a) => !deleted.current.has(a.task_id)));
+    setSelectedId((cur) => (deleted.current.has(cur) ? "" : cur));
+  }, []);
+
+  // A chat opened from a link or the approvals list may be older than the loaded history.
+  const missing = !!selectedId && !tasks.some((t) => t.id === selectedId);
+  useEffect(() => {
+    if (!missing || connectionIssue) return;
+    let active = true;
+    api<Task>(`/v1/tasks/${selectedId}`)
+      .then((t) => active && setTasks((prev) => (prev.some((x) => x.id === t.id) ? prev : [t, ...prev])))
+      .catch((e) => { if (active && e instanceof ApiHttpError && e.status === 404) setSelectedId(""); });
+    return () => { active = false; };
+  }, [missing, selectedId, connectionIssue]);
 
   function updateConnection(results: PromiseSettledResult<any>[], check: number) {
     // Ignore a slower, older check after a newer request has already recovered.
@@ -231,7 +315,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     polling.current = true;
     const check = ++connectionCheck.current;
     try {
-      const calls: Promise<any>[] = [api<Task[]>("/v1/tasks"), api<Approval[]>("/v1/approvals"), api<Health>("/health")];
+      const calls: Promise<any>[] = [api<Task[]>("/v1/tasks?limit=60"), api<Approval[]>("/v1/approvals"), api<Health>("/health")];
       if (selectedId) calls.push(api<Task>(`/v1/tasks/${selectedId}`));
       const settled = await Promise.allSettled(calls);
       if (settled[0].status === "fulfilled") applyTasks(settled[0].value);
@@ -260,7 +344,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setError("");
       const results = await Promise.allSettled([
         api<Health>("/health"),
-        api<Task[]>("/v1/tasks"),
+        api<Task[]>("/v1/tasks?limit=60"),
         api<Approval[]>("/v1/approvals"),
         api<LLMSettings>("/v1/settings/llm"),
         api<CostRollup>("/v1/costs?limit=20"),
@@ -290,7 +374,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (h) setHealth(h);
       if (t) applyTasks(t);
       if (a) setApprovals(a);
-      if (s) setLlmSettings(s);
+      if (s) storeLlmSettings(s);
       if (c) setCosts(c);
       if (au) setAuditEvents(au);
       if (mem) setMemoryItems(mem);
@@ -308,7 +392,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         });
       }
     } catch (e: any) {
-      setError(String(e.message || e));
+      setError(errorText(e));
     } finally {
       setRefreshing(false);
     }
@@ -380,7 +464,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       await softPoll();
       return true;
     } catch (e: any) {
-      setError(String(e.message || e));
+      setError(errorText(e));
       return false;
     } finally {
       setBusy(false);
@@ -407,7 +491,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       await softPoll();
     } catch (e: any) {
-      setError(String(e.message || e));
+      setError(errorText(e));
       await softPoll();
     } finally {
       setResolvingId("");
@@ -468,14 +552,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         method: "PUT",
         body: JSON.stringify(body),
       });
-      setLlmSettings(saved);
+      storeLlmSettings(saved);
       setOpenaiKeyDraft("");
       setOpenrouterKeyDraft("");
       setAnthropicKeyDraft("");
       setSettingsMsg("Saved. Workers pick this up on the next LLM call.");
       await refresh();
     } catch (e: any) {
-      setSettingsMsg(String(e.message || e));
+      setSettingsMsg(errorText(e));
     } finally {
       setSettingsBusy(false);
     }
@@ -492,7 +576,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (res.ok) setSettingsMsg(`Connected · ${res.provider}/${res.model} · ${preview(res.sample, 80)}`);
       else setSettingsMsg(res.error || "Provider check failed");
     } catch (e: any) {
-      setSettingsMsg(String(e.message || e));
+      setSettingsMsg(errorText(e));
     } finally {
       setSettingsBusy(false);
     }
@@ -510,7 +594,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   async function disconnectOpenrouter() {
     setSettingsBusy(true);
     try {
-      setLlmSettings(await api<LLMSettings>("/v1/settings/llm", {
+      storeLlmSettings(await api<LLMSettings>("/v1/settings/llm", {
         method: "PUT", body: JSON.stringify({ clear_openrouter_key: true }),
       }));
       setOpenrouterKeyDraft("");
@@ -569,7 +653,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setConnectorsMsg(`Saved · ${(res.status?.registered || []).length} MCP tools registered`);
       await refresh();
     } catch (e: any) {
-      setConnectorsMsg(String(e.message || e));
+      setConnectorsMsg(errorText(e));
     } finally {
       setConnectorsBusy(false);
     }
@@ -583,7 +667,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setConnectorsMsg(`Reloaded · ${(res.registered || []).length} tools`);
       await refresh();
     } catch (e: any) {
-      setConnectorsMsg(String(e.message || e));
+      setConnectorsMsg(errorText(e));
     } finally {
       setConnectorsBusy(false);
     }
@@ -604,7 +688,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setConnectorDrafts((prev) => ({ ...prev, [connectorId]: {} }));
       await refresh();
     } catch (e: any) {
-      setConnectorsMsg(String(e.message || e));
+      setConnectorsMsg(errorText(e));
     } finally {
       setConnectorsBusy(false);
     }
@@ -618,7 +702,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setConnectorsMsg(`Disconnected ${connectorId}`);
       await refresh();
     } catch (e: any) {
-      setConnectorsMsg(String(e.message || e));
+      setConnectorsMsg(errorText(e));
     } finally {
       setConnectorsBusy(false);
     }
@@ -665,7 +749,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setAgentsMsg(`Saved ${saved.display_name}`);
       setAgentsConfig(await api<AgentsConfig>("/v1/agents"));
     } catch (e: any) {
-      setAgentsMsg(String(e.message || e));
+      setAgentsMsg(errorText(e));
     } finally {
       setAgentsBusy(false);
     }
@@ -684,7 +768,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (a) setAgentDraft({ ...a, tools: [...(a.tools || [])] });
       setAgentsMsg(`Applied pack · ${snap.presets.find((p) => p.id === presetId)?.name || presetId}`);
     } catch (e: any) {
-      setAgentsMsg(String(e.message || e));
+      setAgentsMsg(errorText(e));
     } finally {
       setAgentsBusy(false);
     }
@@ -700,7 +784,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (a) setAgentDraft({ ...a, tools: [...(a.tools || [])] });
       setAgentsMsg("Reset to defaults");
     } catch (e: any) {
-      setAgentsMsg(String(e.message || e));
+      setAgentsMsg(errorText(e));
     } finally {
       setAgentsBusy(false);
     }
@@ -728,7 +812,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSavePresetId("");
       setSavePresetName("");
     } catch (e: any) {
-      setAgentsMsg(String(e.message || e));
+      setAgentsMsg(errorText(e));
     } finally {
       setAgentsBusy(false);
     }
@@ -748,6 +832,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const value: WorkspaceValue = {
     page,
     setPage,
+    videoId,
+    setVideoId,
+    goTo,
+    openVideo,
+    pickedStyle,
+    setPickedStyle,
     health,
     tasks,
     approvals,
@@ -767,6 +857,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     resolve,
     pendingForSelected,
     hasActiveRuns,
+    deleteChat,
     connectedCount,
     agentsConfig,
     selectedAgentId,
@@ -802,6 +893,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     patchConnectorSecret,
     patchConnectorConfig,
     llmSettings,
+    llmDirty,
     openrouterKeyDraft,
     setOpenrouterKeyDraft,
     connectOpenrouter,

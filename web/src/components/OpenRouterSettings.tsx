@@ -17,7 +17,7 @@ export function OpenRouterSettings() {
   }, []);
   return <>
     <div className="actions">
-      <button className="btn btn-primary" disabled={w.settingsBusy} onClick={w.connectOpenrouter}>
+      <button className="btn btn-secondary" disabled={w.settingsBusy} onClick={w.connectOpenrouter}>
         {cfg.openrouter_api_key_set ? "Reconnect OpenRouter" : "Connect OpenRouter"}
       </button>
       {cfg.openrouter_api_key_set && <button className="btn btn-secondary" disabled={w.settingsBusy} onClick={w.disconnectOpenrouter}>Disconnect</button>}
@@ -29,18 +29,18 @@ export function OpenRouterSettings() {
         openrouter_free_only: e.target.checked,
         ...(e.target.checked ? { openrouter_supervisor_model: "openrouter/free", openrouter_specialist_model: "openrouter/free" } : {}),
       })} />
-      <span>Free-only chat — block paid models and paid provider routes</span>
+      <span>Free models only</span>
     </label>
     {!cfg.openrouter_free_only && <p className="hint">Paid models are allowed after Save and use your OpenRouter credits.</p>}
     <div className="grid-2">
-      <ModelSelect label="Supervisor model" value={cfg.openrouter_supervisor_model} options={models} optionLabels={{ "openrouter/free": "Elio free pool (recommended)" }}
+      <ModelSelect label="Planning model" value={cfg.openrouter_supervisor_model} options={models} optionLabels={{ "openrouter/free": "Elio free pool (recommended)" }}
         onChange={(v) => w.patchSettings({ openrouter_supervisor_model: v })} />
-      <ModelSelect label="Specialist model" value={cfg.openrouter_specialist_model} options={models} optionLabels={{ "openrouter/free": "Elio free pool (recommended)" }}
+      <ModelSelect label="Writing model" value={cfg.openrouter_specialist_model} options={models} optionLabels={{ "openrouter/free": "Elio free pool (recommended)" }}
         onChange={(v) => w.patchSettings({ openrouter_specialist_model: v })} />
     </div>
     {discovery && <p className="hint">{discovery}</p>}
-    <details>
-      <summary>Advanced: use an API key</summary>
+    <details className="sub-details">
+      <summary>Use an API key instead</summary>
       <div className="field">
         <label>OpenRouter API key</label>
         <input type="password" autoComplete="off" placeholder={cfg.openrouter_api_key_set ? "Leave blank to keep current key" : "OpenRouter API key"}

@@ -1,410 +1,231 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clapperboard, RefreshCw, RotateCcw, Send, Wand2, X } from "lucide-react";
-import { api, apiObjectUrl, preview, Reel, SocialAccount, StudioDoctor, StudioStyle } from "../api";
-import { STUDIO_FOCUS_KEY } from "./HomePage";
+import { Clapperboard, Plus, Trash2 } from "lucide-react";
+import { api, errorText, Reel, StudioDoctor } from "../api";
+import { Dialog, EmptyState, Menu, PageHead, Tabs, useToast } from "../components/ui";
+import { videoState, videoTitle, WORKING } from "../lib/videos";
 import { useWorkspace } from "../workspace/WorkspaceContext";
+import { ReviewView } from "./studio/ReviewView";
+import { Schedule } from "./studio/Schedule";
+import { VideoCard } from "./studio/VideoCard";
 
-const ACTIVE = ["queued", "scripting", "voicing", "building", "rendering"];
+type Shelf = "all" | "progress" | "review" | "ready" | "scheduled" | "posted";
+const SHELVES: { id: Shelf; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "progress", label: "In progress" },
+  { id: "review", label: "Needs you" },
+  { id: "ready", label: "Ready to post" },
+  { id: "scheduled", label: "Scheduled" },
+  { id: "posted", label: "Posted" },
+];
+const SEARCH_FROM = 9; // fewer videos than this fit on one screen
 
-function tone(status: string) {
-  if (status === "approved") return "good";
-  if (status === "failed" || status === "rejected") return "bad";
-  if (status === "review") return "warn";
-  return "";
+function shelfOf(r: Reel): Shelf {
+  const { group } = videoState(r);
+  if (group === "ready" || group === "scheduled" || group === "posted") return group;
+  return ["review", "rejected", "failed"].includes(r.status) ? "review" : "progress";
 }
 
-function DoctorBanner({ doctor }: { doctor: StudioDoctor | null }) {
-  if (!doctor) return null;
+const isFaceless = (r: Reel) => !r.mode || r.mode === "faceless";
+
+function SetupNotice({ doctor }: { doctor: StudioDoctor | null }) {
+  if (!doctor || doctor.render_ready) return null;
   const missing = Object.entries(doctor.checks).filter(([, c]) => !c.ok && !c.optional);
-  const agent = doctor.checks.agent_sdk;
   return (
-    <div className="panel studio-doctor">
-      <div className="panel-head">
-        <h3>{doctor.render_ready ? "Ready to render" : "This machine can't render yet"}</h3>
-        <span className={`pill ${doctor.render_ready ? "good" : "bad"}`}>{doctor.render_ready ? "ready" : "setup needed"}</span>
+    <div className="alert studio-setup" role="alert">
+      <div>
+        <strong>This computer can't make videos yet</strong>
+        {missing.map(([name, c]) => <p key={name}>{name}: {c.detail}. {c.fix}</p>)}
       </div>
-      {missing.map(([name, c]) => (
-        <div key={name} className="muted">
-          <strong>{name}</strong>: {c.detail}. {c.fix}
-        </div>
-      ))}
-      {agent && (
-        <div className="muted">
-          <strong>Claude scene builder</strong>: {agent.ok ? "on (Agent SDK)" : `off, using templates (${agent.detail})`}
-        </div>
-      )}
     </div>
   );
 }
 
-function ReelVideo({ reel }: { reel: Reel }) {
-  const [url, setUrl] = useState("");
-  const [error, setError] = useState("");
-  const hasVideo = Boolean(reel.video_path) && ["review", "approved", "rejected"].includes(reel.status);
-  useEffect(() => {
-    if (!hasVideo) return;
-    let revoked = "";
-    let cancelled = false;
-    apiObjectUrl(`/v1/studio/reels/${reel.id}/video`)
-      .then((u) => {
-        if (cancelled) URL.revokeObjectURL(u);
-        else {
-          revoked = u;
-          setUrl(u);
-        }
-      })
-      .catch((e) => setError(String(e.message || e)));
-    return () => {
-      cancelled = true;
-      if (revoked) URL.revokeObjectURL(revoked);
-      setUrl("");
-    };
-  }, [reel.id, hasVideo, reel.video_path]);
-  if (!hasVideo) return null;
-  if (error) return <div className="muted">Couldn't load the video: {error}</div>;
-  if (!url) return <div className="muted">Loading video…</div>;
-  return <video className="studio-video" src={url} controls playsInline />;
-}
-
-function postTone(status: string) {
-  if (status === "posted") return "good";
-  if (status === "failed") return "bad";
-  if (status === "canceled") return "muted";
-  return "warn";
-}
-
-export function PublishPanel({ reel, busy, act }: { reel: Reel; busy: boolean; act: (path: string, body?: unknown) => Promise<Reel | undefined> }) {
-  const { setPage } = useWorkspace();
-  const [social, setSocial] = useState<Record<string, SocialAccount> | null>(null);
-  const [platforms, setPlatforms] = useState<string[]>([]);
-  const [when, setWhen] = useState("");
-  const [privacy, setPrivacy] = useState("");
-  useEffect(() => {
-    api<Record<string, SocialAccount>>("/v1/studio/social")
-      .then((v) => {
-        setSocial(v);
-        setPlatforms(Object.keys(v).filter((k) => v[k].connected));
-      })
-      .catch(() => setSocial(null));
-  }, [reel.id]);
-  const connected = social ? Object.keys(social).filter((k) => social[k].connected) : [];
-  const posts = reel.posts || [];
-
-  async function post() {
-    const body: Record<string, unknown> = { platforms };
-    if (when) body.scheduled_at = new Date(when).toISOString();
-    if (privacy) body.youtube_privacy = privacy;
-    await act(`/v1/studio/reels/${reel.id}/publish`, body);
-  }
-
+function RenameDialog({ reel, onSave, onClose }: { reel: Reel; onSave: (name: string) => void; onClose: () => void }) {
+  const [name, setName] = useState(videoTitle(reel).slice(0, 120));
   return (
-    <div className="publish-box">
-      <div className="panel-head">
-        <h3>Post it</h3>
+    <Dialog label="Rename video" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim()); }}>
+        <h2>Rename video</h2>
+        <input className="rename-input" aria-label="Video name" value={name} maxLength={120} autoFocus onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)} />
+        <div className="actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={!name.trim()}>Rename</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function TrashDialog({ onRestored, onClose }: { onRestored: () => void; onClose: () => void }) {
+  const toast = useToast();
+  const [reels, setReels] = useState<Reel[] | null>(null);
+  useEffect(() => { api<Reel[]>("/v1/studio/trash").then(setReels).catch((e) => { toast(errorText(e)); onClose(); }); }, []);
+  async function restore(reel: Reel) {
+    try {
+      await api(`/v1/studio/reels/${reel.id}/restore`, { method: "POST" });
+      setReels((all) => (all || []).filter((r) => r.id !== reel.id));
+      onRestored();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+  return (
+    <Dialog label="Deleted videos" onClose={onClose}>
+      <h2>Deleted videos</h2>
+      {reels && !reels.length && <p>Nothing here. Videos you delete wait here until you restore them.</p>}
+      <div className="trash-list">
+        {(reels || []).map((r) => (
+          <div key={r.id}><span>{videoTitle(r)}</span><button type="button" className="btn btn-secondary btn-sm" onClick={() => restore(r)}>Restore</button></div>
+        ))}
       </div>
-      {social && !connected.length && (
-        <div className="muted">
-          No accounts connected yet.{" "}
-          <button type="button" className="link-btn" onClick={() => setPage("connections")}>
-            Connect YouTube or Instagram
-          </button>
-        </div>
-      )}
-      {connected.length > 0 && (
-        <>
-          <div className="publish-row">
-            {connected.map((k) => (
-              <label key={k} className="check">
-                <input
-                  type="checkbox"
-                  checked={platforms.includes(k)}
-                  onChange={(e) =>
-                    setPlatforms(e.target.checked ? [...platforms, k] : platforms.filter((p) => p !== k))
-                  }
-                />
-                <span>
-                  {k === "youtube" ? "YouTube Shorts" : "Instagram Reels"} · {social?.[k].account?.name}
-                </span>
-              </label>
-            ))}
-          </div>
-          <div className="publish-row">
-            <label className="muted" htmlFor="post-when">When</label>
-            <input id="post-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-            {platforms.includes("youtube") && (
-              <select value={privacy} onChange={(e) => setPrivacy(e.target.value)} aria-label="YouTube visibility">
-                <option value="">YouTube: default visibility</option>
-                <option value="private">Private</option>
-                <option value="unlisted">Unlisted</option>
-                <option value="public">Public</option>
-              </select>
-            )}
-            <button type="button" className="btn btn-primary" disabled={busy || !platforms.length} onClick={post}>
-              <Send size={15} /> {when ? "Schedule" : "Post now"}
-            </button>
-          </div>
-        </>
-      )}
-      {posts.length > 0 && (
-        <div className="list">
-          {posts.map((p) => (
-            <div key={p.id} className="post-row">
-              <span>{p.platform === "youtube" ? "YouTube" : "Instagram"}</span>
-              <span className={`pill ${postTone(p.status)}`}>{p.status}</span>
-              <span className="muted">
-                {p.scheduled_at && p.status === "scheduled" ? `at ${new Date(p.scheduled_at).toLocaleString()}` : ""}
-              </span>
-              {p.url && (
-                <a href={p.url} target="_blank" rel="noreferrer">
-                  Open
-                </a>
-              )}
-              {(p.status === "scheduled" || p.status === "failed") && (
-                <button type="button" className="link-btn" onClick={() => act(`/v1/studio/reels/${reel.id}/posts/${p.id}/cancel`)}>
-                  Cancel
-                </button>
-              )}
-              {p.status === "failed" && (
-                <button type="button" className="link-btn" onClick={() => act(`/v1/studio/reels/${reel.id}/posts/${p.id}/retry`)}>
-                  Retry
-                </button>
-              )}
-              {p.error && <div className="muted post-error">{p.error}</div>}
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+      <div className="actions"><button type="button" className="btn btn-secondary" onClick={onClose}>Close</button></div>
+    </Dialog>
   );
 }
 
 export function StudioPage() {
-  const [reels, setReels] = useState<Reel[]>([]);
+  const { videoId, setVideoId, setPage, openVideo } = useWorkspace();
+  const toast = useToast();
+  const [reels, setReels] = useState<Reel[] | null>(null);
   const [doctor, setDoctor] = useState<StudioDoctor | null>(null);
-  const [styles, setStyles] = useState<StudioStyle[]>([]);
-  const [selectedId, setSelectedId] = useState(() => {
-    const focus = sessionStorage.getItem(STUDIO_FOCUS_KEY) || "";
-    sessionStorage.removeItem(STUDIO_FOCUS_KEY);
-    return focus;
-  });
-  const [prompt, setPrompt] = useState("");
-  const [style, setStyle] = useState("kinetic");
-  const [note, setNote] = useState("");
+  const [shelf, setShelf] = useState<Shelf>("all");
+  const [query, setQuery] = useState("");
+  const [renaming, setRenaming] = useState<Reel | null>(null);
+  const [trash, setTrash] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [error, setError] = useState(""); // from the last action; stays until the next one
 
   const load = useCallback(async () => {
     try {
-      const list = await api<Reel[]>("/v1/studio/reels");
-      setReels(list);
-      setError("");
-    } catch (e: any) {
-      setError(String(e.message || e));
+      setReels(await api<Reel[]>("/v1/studio/reels?limit=200"));
+      setLoadError("");
+    } catch (e) {
+      setLoadError(errorText(e));
     }
   }, []);
 
   useEffect(() => {
     load();
     api<StudioDoctor>("/v1/studio/doctor").then(setDoctor).catch(() => setDoctor(null));
-    api<StudioStyle[]>("/v1/studio/styles").then(setStyles).catch(() => {});
   }, [load]);
+  useEffect(() => setError(""), [videoId]);
 
-  const anyActive = reels.some((r) => ACTIVE.includes(r.status));
+  const all = reels || [];
+  const working = all.some((r) => WORKING.includes(r.status));
+  const posting = all.some((r) => videoState(r).group === "scheduled");
   useEffect(() => {
-    if (!anyActive) return;
-    const timer = setInterval(load, 2000);
+    if (!working && !posting) return;
+    const timer = setInterval(load, working ? 2000 : 15000);
     return () => clearInterval(timer);
-  }, [anyActive, load]);
+  }, [working, posting, load]);
 
-  const selected = useMemo(() => reels.find((r) => r.id === selectedId) || reels[0], [reels, selectedId]);
+  const counts = useMemo(() => {
+    const n: Record<Shelf, number> = { all: all.length, progress: 0, review: 0, ready: 0, scheduled: 0, posted: 0 };
+    all.forEach((r) => n[shelfOf(r)]++);
+    return n;
+  }, [reels]);
+  const tabs = SHELVES.filter((s) => s.id === "all" || counts[s.id]).map((s) => ({ ...s, count: counts[s.id] }));
+  const current = counts[shelf] ? shelf : "all";
+  const words = query.trim().toLowerCase();
+  const shown = all.filter((r) => (current === "all" || shelfOf(r) === current) && (!words || `${videoTitle(r)} ${r.prompt}`.toLowerCase().includes(words)));
 
   async function act(path: string, body?: unknown) {
     setBusy(true);
+    setError("");
     try {
       const reel = await api<Reel>(path, { method: "POST", body: body ? JSON.stringify(body) : undefined });
-      setSelectedId(reel.id);
       await load();
-      setError("");
       return reel;
-    } catch (e: any) {
-      setError(String(e.message || e));
+    } catch (e) {
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
-
-  async function create() {
-    if (prompt.trim().length < 3) return;
-    const reel = await act("/v1/studio/reels", { prompt: prompt.trim(), style });
-    if (reel) setPrompt("");
+  /** Actions in the review view: a revision is a new video, so follow it. */
+  async function actHere(path: string, body?: unknown) {
+    const reel = await act(path, body);
+    if (reel) setVideoId(reel.id);
+    return reel;
   }
 
-  async function revise() {
-    if (!selected || note.trim().length < 2) return;
-    const reel = await act(`/v1/studio/reels/${selected.id}/revise`, { note: note.trim() });
-    if (reel) setNote("");
+  async function rename(reel: Reel, name: string) {
+    setRenaming(null);
+    try {
+      await api(`/v1/studio/reels/${reel.id}`, { method: "PATCH", body: JSON.stringify({ name }) });
+      await load();
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+
+  async function remove(reel: Reel) {
+    try {
+      await api(`/v1/studio/reels/${reel.id}`, { method: "DELETE" });
+    } catch (e) {
+      toast(errorText(e));
+      return;
+    }
+    setReels((list) => (list || []).filter((r) => r.id !== reel.id));
+    if (videoId === reel.id) setVideoId("");
+    toast("Video deleted", {
+      label: "Undo",
+      onClick: () => api(`/v1/studio/reels/${reel.id}/restore`, { method: "POST" }).then(load, (e) => toast(errorText(e))),
+    });
+  }
+
+  const dialog = renaming && <RenameDialog reel={renaming} onSave={(name) => rename(renaming, name)} onClose={() => setRenaming(null)} />;
+  // an edited video in the address belongs to the Editor; here it just means "the library"
+  const open = all.find((r) => r.id === videoId && isFaceless(r));
+  if (open) {
+    return (
+      <>
+        <ReviewView reel={open} busy={busy} error={error || loadError} act={actHere} onBack={() => setVideoId("")} onRename={() => setRenaming(open)} onDelete={() => remove(open)} />
+        {dialog}
+      </>
+    );
   }
 
   return (
     <div className="page studio">
-      <div className="topbar">
-        <div>
-          <h2>Studio</h2>
-          <p>Describe a reel. Elio writes it, voices it, builds every frame in code and renders it for your review.</p>
-        </div>
-        <button className="btn btn-secondary" type="button" onClick={load}>
-          <RefreshCw size={15} /> Refresh
-        </button>
-      </div>
+      <PageHead title="Studio" sub="All your videos, from first draft to posted.">
+        <Menu items={[{ label: "Deleted videos", icon: Trash2, onClick: () => setTrash(true) }]} />
+        <button type="button" className="btn btn-primary" onClick={() => setPage("home")}><Plus size={16} /> New video</button>
+      </PageHead>
+      <SetupNotice doctor={doctor} />
+      {(error || loadError) && (
+        <div className="alert" role="alert">{error || loadError}<button type="button" className="btn btn-secondary btn-sm" onClick={() => { setError(""); load(); }}>Reload</button></div>
+      )}
 
-      <DoctorBanner doctor={doctor} />
-
-      <div className="panel">
-        <div className="field">
-          <label htmlFor="studio-prompt">What is the reel about?</label>
-          <textarea
-            id="studio-prompt"
-            rows={3}
-            value={prompt}
-            placeholder="e.g. 3 free tools that make Claude video edits look cinematic. CTA keyword: TOOLS"
-            onChange={(e) => setPrompt(e.target.value)}
-          />
-        </div>
-        <div className="studio-create-row">
-          <select value={style} onChange={(e) => setStyle(e.target.value)} aria-label="Style">
-            {(styles.length ? styles : [{ id: "kinetic", name: "Kinetic type", description: "" } as StudioStyle]).map((s) => (
-              <option key={s.id} value={s.id} title={s.description}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-          <button className="btn btn-primary" type="button" disabled={busy || prompt.trim().length < 3} onClick={create}>
-            <Wand2 size={15} /> Make reel
-          </button>
-        </div>
-        {error && <div className="muted studio-error">{error}</div>}
-      </div>
-
-      <div className="studio-grid">
-        <div className="panel">
-          <div className="panel-head">
-            <h3>Reels</h3>
-          </div>
-          <div className="list">
-            {reels.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className={`run-item ${selected?.id === r.id ? "on" : ""}`}
-                onClick={() => setSelectedId(r.id)}
-              >
-                <div>
-                  <strong>{r.storyboard?.title || preview(r.prompt, 60)}</strong>
-                  <div className="muted">
-                    {r.revision_note ? `Revision: ${preview(r.revision_note, 50)}` : preview(r.prompt, 70)}
-                  </div>
-                </div>
-                <span className={`pill ${tone(r.status)}`}>
-                  {ACTIVE.includes(r.status) && <RefreshCw size={11} className="spin" />} {r.status}
-                </span>
-              </button>
-            ))}
-            {!reels.length && (
-              <div className="empty">
-                <Clapperboard size={18} /> No reels yet. Describe one above.
-              </div>
-            )}
-          </div>
-        </div>
-
-        {selected && (
-          <div className="panel studio-detail">
-            <div className="panel-head">
-              <h3>{selected.storyboard?.title || "New reel"}</h3>
-              <span className={`pill ${tone(selected.status)}`}>{selected.status}</span>
+      {!reels && !loadError && (
+        <div className="lib-grid" aria-busy="true" aria-label="Loading videos">{Array.from({ length: 6 }, (_, i) => <div key={i} className="skeleton lib-loading" />)}</div>
+      )}
+      {reels && !all.length && (
+        <EmptyState icon={Clapperboard} title="No videos yet" actions={<button type="button" className="btn btn-primary" onClick={() => setPage("home")}>Make your first video</button>}>
+          Start from your own footage, a voice note or just an idea. Everything you make is kept here.
+        </EmptyState>
+      )}
+      {all.length > 0 && (
+        <>
+          {(tabs.length > 2 || all.length >= SEARCH_FROM) && (
+            <div className="lib-bar">
+              <Tabs label="Show videos" tabs={tabs} value={current} onChange={setShelf} />
+              {all.length >= SEARCH_FROM && <input type="search" aria-label="Search videos" placeholder="Search videos" value={query} onChange={(e) => setQuery(e.target.value)} />}
             </div>
-            {selected.stage_detail && <div className="muted">{selected.stage_detail}</div>}
-            {selected.error && <pre className="studio-error-box">{selected.error}</pre>}
-
-            <ReelVideo reel={selected} />
-
-            <div className="muted studio-meta">
-              {selected.duration_sec > 0 && <span>{selected.duration_sec.toFixed(1)}s</span>}
-              {selected.voice && <span>voice: {selected.voice}</span>}
-              {selected.scene_builder && <span>scenes: {selected.scene_builder === "agent_sdk" ? "Claude" : "template"}</span>}
-              {selected.agent_cost_usd > 0 && <span>agent cost: ${selected.agent_cost_usd.toFixed(2)}</span>}
+          )}
+          {current === "scheduled" && shown.length > 0 ? (
+            <Schedule reels={shown} busy={busy} onOpen={openVideo} onCancel={(r, p) => act(`/v1/studio/reels/${r.id}/posts/${p.id}/cancel`)} />
+          ) : (
+            <div className="lib-grid">
+              {shown.map((r) => <VideoCard key={r.id} reel={r} onOpen={() => openVideo(r)} onRename={() => setRenaming(r)} onDelete={() => remove(r)} />)}
             </div>
-            {selected.builder_notes && <div className="muted">{selected.builder_notes}</div>}
-
-            {!!selected.review?.notes && (
-              <div className="review-box">
-                <strong>
-                  Reviewer
-                  {selected.review.score != null ? ` · ${selected.review.score}/10` : ""}
-                </strong>
-                {selected.review.notes.length ? (
-                  <ul>
-                    {selected.review.notes.map((n, i) => (
-                      <li key={i}>{n}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="muted">No problems found.</div>
-                )}
-              </div>
-            )}
-
-            {selected.status === "approved" && <PublishPanel reel={selected} busy={busy} act={act} />}
-
-            {selected.status === "review" && (
-              <div className="studio-actions">
-                <button className="btn btn-primary" type="button" disabled={busy} onClick={() => act(`/v1/studio/reels/${selected.id}/approve`)}>
-                  <Check size={15} /> Approve
-                </button>
-                <button className="btn btn-danger" type="button" disabled={busy} onClick={() => act(`/v1/studio/reels/${selected.id}/reject`)}>
-                  <X size={15} /> Reject
-                </button>
-              </div>
-            )}
-            {selected.status === "failed" && (
-              <div className="studio-actions">
-                <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => act(`/v1/studio/reels/${selected.id}/retry`)}>
-                  <RotateCcw size={15} /> Retry
-                </button>
-              </div>
-            )}
-            {selected.storyboard && !ACTIVE.includes(selected.status) && (
-              <div className="studio-create-row">
-                <input
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Change something: punchier hook, shorter, different CTA…"
-                  aria-label="Revision note"
-                />
-                <button className="btn btn-secondary" type="button" disabled={busy || note.trim().length < 2} onClick={revise}>
-                  Revise
-                </button>
-              </div>
-            )}
-
-            {selected.storyboard && (
-              <ol className="studio-scenes">
-                {selected.storyboard.scenes.map((s, i) => (
-                  <li key={i}>
-                    <strong>{s.headline}</strong>
-                    <span className="muted"> — {s.voiceover}</span>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {selected.storyboard?.caption && (
-              <div className="muted">
-                Caption: {selected.storyboard.caption} {selected.storyboard.hashtags.map((h) => `#${h}`).join(" ")}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+          {!shown.length && <div className="empty">No videos match "{query.trim()}".</div>}
+        </>
+      )}
+      {dialog}
+      {trash && <TrashDialog onRestored={load} onClose={() => setTrash(false)} />}
     </div>
   );
 }

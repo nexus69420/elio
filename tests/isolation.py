@@ -42,12 +42,12 @@ class Isolation:
         self._server: URL | None = None
         self._database = ""
         self._redis: redis.Redis | None = None
-        self._tmp = Path(tempfile.mkdtemp(prefix="elio-tests-"))
+        self.folder = Path(tempfile.mkdtemp(prefix="elio-tests-"))
 
     def start(self) -> None:
         real_db, real_redis = make_url(_setting("DATABASE_URL")), _setting("REDIS_URL")
         # Until both are ready, point at nothing real: a failure below must not fall back to the user's data.
-        os.environ["DATABASE_URL"] = f"sqlite:///{self._tmp / 'tests.db'}"
+        os.environ["DATABASE_URL"] = f"sqlite:///{self.folder / 'tests.db'}"
         for name in ("REDIS_URL", "CELERY_BROKER_URL", "CELERY_RESULT_BACKEND"):
             os.environ[name] = "redis://127.0.0.1:1/0"
         try:
@@ -105,4 +105,4 @@ class Isolation:
         if self._database:
             self._admin(f'DROP DATABASE IF EXISTS "{self._database}" WITH (FORCE)')
             self._database = ""
-        shutil.rmtree(self._tmp, ignore_errors=True)
+        shutil.rmtree(self.folder, ignore_errors=True)

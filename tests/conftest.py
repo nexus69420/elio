@@ -16,6 +16,7 @@ os.environ.setdefault("OTEL_ENABLED", "0")
 os.environ.setdefault("MCP_ENABLED", "0")
 os.environ.setdefault("DATA_DIR", str(Path(__file__).resolve().parent / "_testdata"))
 os.environ.setdefault("WORKSPACE_DIR", str(Path(__file__).resolve().parent / "_testdata" / "workspace"))
+os.environ["STUDIO_DIR"] = str(_isolation.folder / "studio")  # never the real videos
 
 
 @pytest.fixture(scope="session", autouse=True)

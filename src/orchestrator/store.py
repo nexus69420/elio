@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from orchestrator.db import SessionLocal, init_db
-from orchestrator.db_models import TaskRow
+from orchestrator.db_models import ApprovalRow, TaskRow
 from orchestrator.schemas import TaskRecord, TaskStatus, utc_now
 
 
@@ -51,6 +51,15 @@ class TaskStore:
             raise KeyError(task_id)
         task.status = status
         return self.save(task)
+
+    def delete_conversation(self, task_id: str) -> list[str]:
+        """Remove a chat: this task, the turns before it, and their approval requests. Returns the removed ids."""
+        ids = [t.id for t in self.conversation(task_id, limit=1000)]
+        with SessionLocal() as session:
+            session.query(ApprovalRow).filter(ApprovalRow.task_id.in_(ids)).delete(synchronize_session=False)
+            session.query(TaskRow).filter(TaskRow.id.in_(ids)).delete(synchronize_session=False)
+            session.commit()
+        return ids
 
     def conversation(self, task_id: str, limit: int = 20) -> list[TaskRecord]:
         turns: list[TaskRecord] = []

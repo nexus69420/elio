@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 from typing import Optional
@@ -144,9 +145,53 @@ async def list_reels(limit: int = 50) -> list[Reel]:
     return [r for r in store_mod.reel_store.list_recent(limit=limit + 40) if not r.lab][:limit]
 
 
+@router.get("/trash", response_model=list[Reel])
+async def list_trash() -> list[Reel]:
+    return [r for r in store_mod.reel_store.trashed() if not r.lab]
+
+
 @router.get("/reels/{reel_id}", response_model=Reel)
 async def get_reel(reel_id: str) -> Reel:
     return _get(reel_id)
+
+
+def _age_seconds(iso: str) -> float:
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds()
+
+
+class ReelRename(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+@router.patch("/reels/{reel_id}", response_model=Reel)
+async def rename_reel(reel_id: str, body: ReelRename) -> Reel:
+    _get(reel_id)
+    return store_mod.reel_store.rename(reel_id, body.name.strip())
+
+
+@router.delete("/reels/{reel_id}")
+async def delete_reel(reel_id: str, actor: str = Depends(require_actor)) -> dict:
+    """Move a video to Elio's trash; `restore` brings it back."""
+    reel = _get(reel_id)
+    if reel.status in ACTIVE_STATUSES and _age_seconds(reel.updated_at) < 900:
+        raise HTTPException(409, "Elio is still working on this video. Delete it when that finishes.")
+    if any(p.status in ("scheduled", "posting") for p in reel.posts):
+        raise HTTPException(409, "This video has a post waiting to go out. Cancel the post first.")
+    store_mod.reel_store.trash(reel.id)
+    audit_log.record(actor=actor, action="studio.reel.delete", resource_type="reel", resource_id=reel.id)
+    return {"deleted": reel.id}
+
+
+@router.post("/reels/{reel_id}/restore", response_model=Reel)
+async def restore_reel(reel_id: str, actor: str = Depends(require_actor)) -> Reel:
+    if store_mod.reel_store.get(reel_id) is not None or not reel_id.startswith("reel_") or not reel_id.isidentifier():
+        raise HTTPException(409, "This video is not in the trash")
+    try:
+        reel = store_mod.reel_store.restore(reel_id)
+    except KeyError:
+        raise HTTPException(404, "This video is not in the trash") from None
+    audit_log.record(actor=actor, action="studio.reel.restore", resource_type="reel", resource_id=reel.id)
+    return reel
 
 
 @router.get("/reels/{reel_id}/video")
@@ -712,6 +757,25 @@ async def lab_media(lab_id: str, token: str, path: str):
     return FileResponse(target, headers={"Cache-Control": "private, max-age=3600"})
 
 
+def _make_cover(reel: Reel, root: Path) -> None:
+    """The library picture for a video: a frame of the latest render, or of the footage before the first render."""
+    from orchestrator.studio import media
+    from orchestrator.studio.editor_pipeline import source_asset
+
+    cover, src, at = root / "cover.jpg", Path(reel.video_path), max(reel.duration_sec, 3) / 3
+    if not reel.video_path or not src.is_file():
+        asset = source_asset(reel)
+        if asset is None or asset.kind != "video":
+            return
+        src, at = root / asset.path, min(1.0, asset.duration / 2)
+    if not src.is_file() or (cover.exists() and cover.stat().st_mtime >= src.stat().st_mtime):
+        return
+    try:
+        media.extract_frame(src, at, cover, 360)
+    except media.MediaError:
+        pass
+
+
 @media_router.get("/{reel_id}/{token}/{path:path}")
 async def studio_media(reel_id: str, token: str, path: str):
     from orchestrator.studio import footage
@@ -742,6 +806,8 @@ async def studio_media(reel_id: str, token: str, path: str):
                                         root / "thumb.jpg", 360)
             except media.MediaError:
                 pass
+    if path == "cover.jpg":
+        await run_in_threadpool(_make_cover, reel, root)
     target = (root / path).resolve()
     if root not in target.parents or not target.is_file():
         raise HTTPException(404, "Not found")
