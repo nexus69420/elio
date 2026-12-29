@@ -88,7 +88,7 @@
 /* ---- style ---- */
 .ed-style-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: var(--s3) var(--s2); margin-top: var(--s2); }
 .ed-style { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12.5px; line-height: 1.25; text-align: left; }
-.ed-style-pic { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; border-radius: 8px; font-weight: 700; font-size: 18px; }
+.ed-style-pic { display: grid; place-items: center; width: 100%; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 8px; font-weight: 700; font-size: 18px; }
 .ed-style-pic img { width: 100%; height: 100%; object-fit: cover; }
 .ed-style:hover, .ed-style.on { color: var(--text); }
 .ed-style.on .ed-style-pic { outline: 2px solid var(--brand); outline-offset: 2px; }

@@ -177,14 +177,34 @@ STYLES: dict[str, dict[str, Any]] = {
 STYLES.update(CATALOGUE_SKINS)
 
 DEFAULT_STYLE = "kinetic"
+# The order looks are shown in: the safest first, then as different from each other as possible.
+SHELF = ("clean-cut", "behind-you", "top-stage", "paper-cut", "say-it-loud", "live-checklist", "glass-cards", "marker-notes",
+         "one-colour", "podcast-film")
+
+
+def _face_of(recipe) -> dict[str, Any]:
+    """Name, words and colours of a look or a world."""
+    base = STYLES[recipe.skin]["colors"]
+    if recipe.look:
+        from orchestrator.studio.looks import LOOKS
+
+        colors = LOOKS[recipe.look].colors
+        return {"name": recipe.name, "tagline": "Good for " + ", ".join(recipe.fits), "description": recipe.rule, "sample_prompt": "",
+                "colors": {**base, "bg1": colors["bg"], "bg2": colors["bg"], "ink": colors["ink"], "accent": colors["accent"]}}
+    from orchestrator.studio.worlds import WORLDS
+
+    world = WORLDS[recipe.world]
+    return {"name": world["name"], "tagline": world["tagline"], "description": world["description"],
+            "sample_prompt": world["sample_prompt"], "speakers": world.get("speakers", 1),
+            "colors": {**base, "bg1": world["bg"], "bg2": world["bg"], "accent": world["accent"]}}
 
 
 def is_style(style_id: str) -> bool:
     """A built-in style, or one learned in Style Lab (drafts included, so they can be tried)."""
-    if style_id in STYLES:
-        return True
-    from orchestrator.studio.recipes import user_recipe
+    from orchestrator.studio.recipes import load_all, user_recipe
 
+    if style_id in STYLES or style_id in load_all():
+        return True
     return user_recipe(style_id) is not None
 
 
@@ -192,8 +212,11 @@ def get_style(style_id: str) -> dict[str, Any]:
     """The skin a style draws with. A Style Lab style borrows the built-in skin its recipe names."""
     if style_id in STYLES:
         return {"id": style_id, **STYLES[style_id]}
-    from orchestrator.studio.recipes import user_recipe
+    from orchestrator.studio.recipes import load_all, user_recipe
 
+    recipe = load_all().get(style_id)
+    if recipe is not None:  # a look or a world: it draws itself, this is its card in the catalogue
+        return {"id": style_id, **STYLES[recipe.skin], **_face_of(recipe)}
     recipe = user_recipe(style_id)
     if recipe is not None:
         return {"id": style_id, **STYLES[recipe.skin], "name": recipe.name}
@@ -201,16 +224,27 @@ def get_style(style_id: str) -> dict[str, Any]:
 
 
 def list_styles() -> list[dict[str, Any]]:
-    """Each style with its skin summary and its editing recipe (section, rule, pace, moves)."""
+    """The catalogue, best first: looks for your own video, animated hosts, animated stories. The styles they
+    replaced come last, marked "retired": videos made with one keep working, but they are not offered any more."""
     from orchestrator.studio import examples
     from orchestrator.studio.recipes import load_all
 
     recipes = load_all()
     out = []
+    order = {"edit": 0, "host": 1, "world": 2}
+    new = sorted((r for r in recipes.values() if r.look or r.world), key=lambda r: (order[r.section], SHELF.index(r.id) if r.id in SHELF else 99))
+    for recipe in new:
+        card = _face_of(recipe)
+        item = {"id": recipe.id, "name": recipe.name, "tagline": card["tagline"], "description": card["description"],
+                "sample_prompt": card["sample_prompt"], "accent": card["colors"]["accent"], "bg": card["colors"]["bg1"],
+                "voice": "", "recipe": recipe.public()}
+        if example := examples.info(recipe.id):
+            item["example"] = example
+        out.append(item)
     for key, v in STYLES.items():
         item = {"id": key, "name": v["name"], "tagline": v.get("tagline", ""), "description": v["description"],
                 "sample_prompt": v.get("sample_prompt", ""), "accent": v["colors"]["accent"],
-                "bg": v["colors"]["bg1"], "voice": (v.get("voice") or {}).get("say", "")}
+                "bg": v["colors"]["bg1"], "voice": (v.get("voice") or {}).get("say", ""), "retired": True}
         if key in recipes:
             item["recipe"] = recipes[key].public()
         example = examples.info(key)

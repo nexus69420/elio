@@ -1,31 +1,50 @@
-import { Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
 import { API, StudioStyle } from "../../api";
 import type { LoadedEditor } from "./useEditor";
 
-const SECTIONS = ["talking_head", "faceless", "story", "tutorial", "promo", "addon"];
-const TRIGGER_TEXT: Record<string, string> = {
-  first_line: "First line", last_line: "Last line", line_start: "Each line", line_end: "End of a line",
-  layout_change: "Layout change", card: "Each card", list: "Lists", punch: "Punch-in", number: "Numbers",
-  word: "On a word", beat: "On the beat",
-};
+const GROUPS = [["mine", "My styles"], ["edit", "Styles"], ["host", "Animated hosts"], ["world", "Animated stories"]];
 
-function Grid({ items, ed }: { items: StudioStyle[]; ed: LoadedEditor }) {
-  const sectionOf = (s: StudioStyle) => s.recipe?.section || "talking_head";
-  const known = [...SECTIONS, ...new Set(items.map(sectionOf).filter((s) => !SECTIONS.includes(s)))];
+/** The style on this very video. The stills are drawn after an upload, so until one exists the style's example shows. */
+function StylePic({ style, own }: { style: StudioStyle; own: string }) {
+  const [tries, setTries] = useState(0);
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => { setTries(0); setDrawn(false); }, [own]);
+  const example = style.example ? API + style.example.poster : "";
+  return (
+    <span className="ed-style-pic" style={{ background: style.bg, color: style.accent }}>
+      {own && tries < 40 && (
+        <img key={tries} src={`${own}?${tries}`} alt="" hidden={!drawn} onLoad={() => setDrawn(true)} onError={() => window.setTimeout(() => setTries((n) => n + 1), 4000)} />
+      )}
+      {!drawn && (example ? <img src={example} alt="" loading="lazy" /> : "Aa")}
+    </span>
+  );
+}
+
+export function StylePanel({ ed }: { ed: LoadedEditor }) {
+  const { styles, reel, base } = ed;
+  const now = styles.find((s) => s.id === reel.style);
+  const offered = styles.filter((s) => !s.retired && (!s.recipe || s.recipe.modes.includes(reel.mode || "")));
+  const group = (s: StudioStyle) => (s.mine ? "mine" : s.recipe?.section || "edit");
   return (
     <>
-      {known.map((sec) => {
-        const list = items.filter((s) => sectionOf(s) === sec);
-        if (!list.length) return null;
-        return (
-          <section key={sec}>
-            <h4>{list.find((s) => s.recipe)?.recipe?.section_name || "More"}</h4>
+      <h3>Style</h3>
+      {now && (
+        <div className="ed-card">
+          <strong>{now.name}</strong>
+          <p>{now.recipe?.rule || now.description}</p>
+          {now.retired && <p className="muted">This is an older style. It keeps working, and any style below replaces it.</p>}
+        </div>
+      )}
+      <p className="muted">{ed.hasFace ? "Pick one and the video is cut again in that style. Words you cut stay cut." : "Pick one and the same words are acted out there."}</p>
+      {GROUPS.map(([id, title]) => {
+        const list = offered.filter((s) => group(s) === id);
+        return list.length > 0 && (
+          <section key={id}>
+            <h4>{title}</h4>
             <div className="ed-style-grid">
               {list.map((s) => (
-                <button key={s.id} type="button" className={`ed-style ${ed.reel.style === s.id ? "on" : ""}`} aria-pressed={ed.reel.style === s.id} title={s.recipe?.rule || s.tagline} onClick={() => ed.applyStyle(s.id)}>
-                  <span className="ed-style-pic" style={{ background: s.bg, color: s.accent }}>
-                    {s.example ? <img src={API + s.example.poster} alt="" loading="lazy" /> : "Aa"}
-                  </span>
+                <button key={s.id} type="button" disabled={ed.busy} className={`ed-style ${reel.style === s.id ? "on" : ""}`} aria-pressed={reel.style === s.id} title={s.recipe?.rule || s.tagline} onClick={() => ed.applyStyle(s.id)}>
+                  <StylePic style={s} own={base && ed.hasFace && s.recipe?.kind === "look" ? `${base}looks/${s.id}.jpg` : ""} />
                   {s.name}
                 </button>
               ))}
@@ -33,53 +52,6 @@ function Grid({ items, ed }: { items: StudioStyle[]; ed: LoadedEditor }) {
           </section>
         );
       })}
-    </>
-  );
-}
-
-export function StylePanel({ ed }: { ed: LoadedEditor }) {
-  const { styles, reel, meta } = ed;
-  const now = styles.find((s) => s.id === reel.style);
-  const recipe = now?.recipe;
-  const fits = (s: StudioStyle) => !s.recipe || s.recipe.modes.includes(reel.mode || "");
-  const others = styles.filter((s) => !fits(s));
-  const blockName = (b: string) => meta?.layouts.find((l) => l.id === b)?.name || meta?.hits.find((h) => h.id === b)?.name || b;
-  return (
-    <>
-      <h3>Style</h3>
-      {recipe && (
-        <div className="ed-card">
-          <strong>{now.name}</strong>
-          <p>{recipe.rule}</p>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => ed.post("/edit/redirect?style_too=true")}>
-            <Sparkles size={14} /> Re-cut in this style
-          </button>
-          <details>
-            <summary>How it edits</summary>
-            <dl className="ed-moves">
-              <dt>Pace</dt><dd>{recipe.pace.label}, {recipe.pace.shot[0]}–{recipe.pace.shot[1]}s shots</dd>
-              {recipe.moves.map((m, i) => {
-                const [when, at] = m.when.split(":");
-                return [
-                  <dt key={`t${i}`}>{TRIGGER_TEXT[when] || when}{at ? ` (${at})` : ""}</dt>,
-                  <dd key={`d${i}`}>{m.note || m.do.replace(".", " ")}</dd>,
-                ];
-              })}
-              {!!recipe.never.length && <><dt>Never</dt><dd>{recipe.never.join(" · ")}</dd></>}
-              <dt>Bring</dt><dd>{recipe.footage}</dd>
-              {!!recipe.blocks?.length && <><dt>Built from</dt><dd>{recipe.blocks.map(blockName).join(" · ")}</dd></>}
-            </dl>
-          </details>
-        </div>
-      )}
-      <p className="muted">Pick one to change the look. Your cuts stay as they are until you re-cut.</p>
-      <Grid items={styles.filter(fits)} ed={ed} />
-      {!!others.length && (
-        <details className="ed-more">
-          <summary>Made for other kinds of video ({others.length})</summary>
-          <Grid items={others} ed={ed} />
-        </details>
-      )}
     </>
   );
 }

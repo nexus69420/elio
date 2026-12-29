@@ -25,7 +25,7 @@ function shelfOf(r: Reel): Shelf {
   return ["review", "rejected", "failed"].includes(r.status) ? "review" : "progress";
 }
 
-const isFaceless = (r: Reel) => !r.mode || r.mode === "faceless";
+const isFaceless = (r: Reel) => !r.edit;
 
 function SetupNotice({ doctor }: { doctor: StudioDoctor | null }) {
   if (!doctor || doctor.render_ready) return null;

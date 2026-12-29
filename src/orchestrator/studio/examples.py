@@ -151,7 +151,11 @@ def fingerprint(recipe: Recipe) -> str:
     """Changes when the recipe or its skin does, so a stale example is noticed."""
     from orchestrator.studio.styles import STYLES
 
-    text = recipe.model_dump_json() + json.dumps(STYLES[recipe.skin], sort_keys=True)
+    if recipe.world:
+        from orchestrator.studio.worlds import WORLDS
+
+        return hashlib.sha256((recipe.world + WORLDS[recipe.world]["sample_prompt"]).encode()).hexdigest()[:16]
+    text = recipe.fingerprint_json() + json.dumps(STYLES[recipe.skin], sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
@@ -162,33 +166,91 @@ def manifest() -> dict[str, Any]:
         return {}
 
 
+def _drawn_presenter(recipe: Recipe, words: list, audio: Path, total: float, folder: Path) -> tuple[Path, Path, list[float]]:
+    """A drawn person saying the script to camera, with the same take on a clear background: (video, cut-out, face box)."""
+    from orchestrator.studio import worlds2d
+    from orchestrator.studio.worlds import wrap_page
+
+    who = worlds2d.PRESENTERS[recipe.example.look % len(worlds2d.PRESENTERS)]
+    said = [(w.text, w.start, w.end) for w in words]
+    takes = []
+    for name, screen in (("room", ""), ("key", "#00ff00")):
+        take = folder / name
+        take.mkdir(parents=True)
+        page = worlds2d.presenter(who, said, total, screen=screen)
+        (take / "index.html").write_text(wrap_page(page, total, title="Sample presenter"))
+        (take / "meta.json").write_text(json.dumps({"id": "presenter", "name": "Sample presenter"}))
+        takes.append(render.render(take, take / "out.mp4", "draft"))
+    video, cut = folder / "speaker.mp4", folder / "cut.webm"
+    media._run([media._tool("ffmpeg"), "-v", "error", "-y", "-i", str(takes[0]), "-i", str(audio), "-map", "0:v", "-map", "1:a",
+                "-c:v", "libx264", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p", "-c:a", "copy", "-shortest", str(video)])
+    media._run([media._tool("ffmpeg"), "-v", "error", "-y", "-i", str(takes[1]), "-vf", "chromakey=0x00ff00:0.16:0.06,despill=green,format=yuva420p",
+                "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "realtime", "-cpu-used", "8", "-g", "15", "-auto-alt-ref", "0", str(cut)])
+    return video, cut, worlds2d.presenter_face(who)
+
+
+def _new_style(recipe: Recipe, root: Path, project: Path):
+    """The video behind a look's or a world's example, made the way a creator's own would be."""
+    from orchestrator.studio import voice, worlds
+    from orchestrator.studio.edit import lines_from_storyboard
+    from orchestrator.studio.schemas import Edit, Reel
+
+    if recipe.world:
+        board = worlds.script_board(worlds.WORLDS[recipe.world]["sample_prompt"])
+        provider, timings, total = voice.synthesize(board, project, "", pad=0.25, shortest=0.6)
+        words, lines = lines_from_storyboard(board, timings)
+        from orchestrator.studio.schemas import Asset
+
+        reel = Reel(prompt=recipe.name, style=recipe.id, mode="faceless", assets=[
+            Asset(id="as_voice", kind="audio", role="source", path="audio/voice.wav", duration=total, has_audio=True)])
+        reel.edit = Edit(source="as_voice" if provider != "none" else "", words=words, lines=lines, max_pause=3.0, cut_fillers=False, caption="style")
+        return reel, total
+    audio, words, total = _voice(recipe, root)
+    video, cut, face = _drawn_presenter(recipe, words, audio, total, root / "presenter")
+    shutil.copy2(video, project / "media/voice.mp4")
+    shutil.copy2(cut, project / "media/cut.webm")
+    reel = example_reel(recipe, words, total)
+    reel.assets[0].face, reel.assets[0].cutout = face, "media/cut.webm"
+    return reel, total
+
+
 def build(recipe: Recipe, keep: Path | None = None) -> dict[str, Any]:
     from orchestrator.studio import footage
     from orchestrator.studio.editor_pipeline import pace_review, planned_shots
 
     with tempfile.TemporaryDirectory(prefix="elio-example-") as tmp:
         root = Path(tmp)
-        audio, words, total = _voice(recipe, root)
         project = root / "project"
         (project / "media").mkdir(parents=True)
-        if recipe.example.speaker:
+        new = bool(recipe.look or recipe.world)
+        if new:
+            reel, total = _new_style(recipe, root, project)
+        else:
+            audio, words, total = _voice(recipe, root)
+        if new:
+            pass
+        elif recipe.example.speaker:
             shutil.copy2(_presenter(recipe, words, audio, total, root / "presenter"), project / "media/voice.mp4")
         else:
             shutil.copy2(audio, project / "media/voice.m4a")
-        for name in recipe.example.scenes:
+        for name in recipe.example.scenes if recipe.example else []:
             (project / f"media/{name}.svg").write_text(samples.SCENES[name]())
-        reel = example_reel(recipe, words, total)
+        if not new:
+            reel = example_reel(recipe, words, total)
         _, tl = footage.write_footage_project(project, reel, source_duration=total)
         full = render.render(project, root / "full.mp4", "draft")
         shots = planned_shots(reel.edit, tl)
-        notes, _ = pace_review(reel, full, shots, has_speaker=recipe.example.speaker)
+        notes, _ = pace_review(reel, full, shots, has_speaker=bool(recipe.look or (recipe.example and recipe.example.speaker)))
         EXAMPLES_DIR.mkdir(exist_ok=True)
         out, poster = EXAMPLES_DIR / f"{recipe.id}.mp4", EXAMPLES_DIR / f"{recipe.id}.jpg"
         media._run([media._tool("ffmpeg"), "-v", "error", "-y", "-i", str(full), "-vf", "scale=540:-2:flags=lanczos", "-c:v", "libx264",
                     "-preset", "slow", "-crf", "28", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k", "-ac", "1",
                     "-map_metadata", "-1", "-movflags", "+faststart", str(out)])
         spans = [s for s in tl.line_spans if s]
-        media.extract_frame(full, min(spans[0][0] + 1.0, spans[0][1] - 0.35), poster, 360)
+        # a still that shows the style: for the new ones, the end of the first line that has something on screen
+        first = next((sp for ln, sp in zip(reel.edit.lines, tl.line_spans) if sp and new and (recipe.world or ln.layout != "face")), spans[0])
+        at = max(first[0] + 0.3, first[1] - 0.4) if new else min(first[0] + 1.0, first[1] - 0.35)
+        media.extract_frame(full, at, poster, 360)
         if keep:
             shutil.copytree(project, keep / recipe.id, dirs_exist_ok=True)
         ordered = sorted(shots)
@@ -214,7 +276,7 @@ def main(ids: list[str]) -> int:
         print(f"Unknown style: {', '.join(unknown)}")
         return 2
     done = manifest()
-    todo = ids or [i for i, r in recipes.items() if done.get(i, {}).get("made_from") != fingerprint(r)]
+    todo = ids or [i for i, r in recipes.items() if (r.example or r.world) and done.get(i, {}).get("made_from") != fingerprint(r)]
     failed = 0
     pool = ThreadPoolExecutor(JOBS)
     jobs = {pool.submit(build, recipes[i]): i for i in todo}

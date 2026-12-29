@@ -1,0 +1,26 @@
+id: podcast-film
+name: Podcast Film
+section: edit
+modes: [talking_head]
+footage: A podcast or interview clip with one person in frame
+fits: [podcast clips, interviews, long stories]
+rule: "Warm film grain, slow framing, and a quote panel only when the line deserves one."
+look: podcast-film
+shots:
+  opener: face
+  cycle: [split, face, face, split]
+  broll_every: 5
+  cameras: [push, hold, pull]
+pace: {shot: [2.4, 6.0], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 14, min_line: 1.4}
+captions: {preset: style, words: 4}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.12}
+grade: warm
+never:
+  - anything over the eyes or mouth
+  - two ideas on screen at once
+skin: kinetic
+example:
+  script: "I failed my first business in eleven months. I lost the money and most of the friends. But I kept a notebook of every mistake. That notebook became the second company."
+  speaker: true
+  look: 2
+  voice: Rishi

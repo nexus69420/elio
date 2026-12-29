@@ -1,7 +1,7 @@
 /* Home: one panel to start a video (input, look, go), then recent work. */
 .home > h1 { font-family: var(--display); font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
 
-.mode-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); margin: var(--s4) 0 var(--s3); }
+.mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); margin: var(--s4) 0 var(--s3); }
 .mode-card { display: flex; align-items: center; gap: var(--s3); min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r2); background: none; color: var(--muted); text-align: left; transition: background 0.12s, border-color 0.12s; }
 .mode-card svg { flex: none; }
 .mode-card span { min-width: 0; }
@@ -73,7 +73,6 @@
 .recent-card small { color: var(--muted); font-size: 12.5px; }
 .recent-card small.good { color: var(--good); } .recent-card small.warn { color: var(--warn); } .recent-card small.bad { color: var(--bad); }
 
-@media (max-width: 1080px) { .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) {
   .home-create { padding: var(--s4); }
   .home-idea.with-clips { grid-template-columns: 1fr; }

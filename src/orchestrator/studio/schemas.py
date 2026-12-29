@@ -29,7 +29,7 @@ class ReelStatus(str, Enum):
 ACTIVE_STATUSES = {ReelStatus.queued, ReelStatus.scripting, ReelStatus.voicing,
                    ReelStatus.building, ReelStatus.rendering, ReelStatus.ingesting}
 
-# What the creator starts from. "faceless" is the original prompt-only pipeline; the others go through the editor.
+# What the creator starts from.
 VIDEO_MODES = ("faceless", "talking_head", "voiceover", "broll")
 # Per-line framing in the editor: the frame blocks of the blocks library (studio/blocks). The first six are
 # the classic layouts; the rest are full-frame blocks that also work without a speaker on camera.
@@ -40,7 +40,7 @@ FACELESS_LAYOUTS = ("broll", "explainer", "wall", "chat", "bars", "stack", "quot
 HITS = ("bigword", "counter", "flash", "lowerthird")
 CAMERAS = ("hold", "push", "pull", "punch")
 GRADES = ("original", "clean", "punch", "warm", "cool", "film", "mono", "night")
-CAPTION_PRESETS = ("bold", "boxed", "minimal", "karaoke", "none")
+CAPTION_PRESETS = ("style", "bold", "boxed", "minimal", "karaoke", "none")
 
 
 class Scene(BaseModel):
@@ -52,6 +52,8 @@ class Scene(BaseModel):
     items: list[str] = Field(default_factory=list)  # for kind=list
     stat: str = ""  # for kind=stat, e.g. "48M"
     voiceover: str = ""
+    speaker: int = 0  # who says it, in a script with more than one voice
+    name: str = ""
 
     @field_validator("kind")
     @classmethod
@@ -77,7 +79,7 @@ class Storyboard(BaseModel):
     def _scenes(cls, value: list[Scene]) -> list[Scene]:
         if not value:
             raise ValueError("storyboard needs at least one scene")
-        return value[:12]
+        return value[:80]
 
 
 class SceneTiming(BaseModel):
@@ -97,6 +99,8 @@ class Asset(BaseModel):
     width: int = 0
     height: int = 0
     has_audio: bool = False
+    face: list[float] = Field(default_factory=list)  # the speaker's face in the frame: centre x, centre y, height (0-1)
+    cutout: str = ""  # the speaker on a transparent background: path like `path`
 
 
 class Word(BaseModel):
@@ -202,7 +206,8 @@ class Reel(BaseModel):
     review: dict[str, Any] = Field(default_factory=dict)  # Reviewer: {"score", "notes", "checks"}
     posts: list["Post"] = Field(default_factory=list)
     mode: str = "faceless"  # see VIDEO_MODES
-    edit: Optional[Edit] = None  # editor modes only
+    script: str = ""  # the creator's own words, spoken exactly as written (animated videos)
+    edit: Optional[Edit] = None  # None: made by the old prompt-only pipeline
     assets: list[Asset] = Field(default_factory=list)
     quality: str = ""  # last render: prototype | final
     post_kit: dict[str, Any] = Field(default_factory=dict)  # {"title", "caption", "hashtags", "covers"}

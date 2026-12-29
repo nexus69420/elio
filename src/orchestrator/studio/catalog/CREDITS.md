@@ -11,3 +11,6 @@ The recipes, names, scripts, skins, drawings and example videos in this folder a
 - **Rendering:** [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0), used as a tool.
 - **Example footage:** drawn in code (`studio/samples.py`); voices are macOS system voices; sound effects are generated in
   code (`studio/media.py`). No stock, no real people, no other creator's material.
+- **Icons:** [Lucide](https://github.com/lucide-icons/lucide) (ISC), the outlines in `studio/icons.json`.
+- **3D worlds:** drawn with [three.js](https://github.com/mrdoob/three.js) (MIT), loaded from jsDelivr when a video is
+  previewed or rendered. The characters, sets and motion are Elio's own.

@@ -20,8 +20,8 @@ from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, FACELESS_LAYO
                                          VIDEO_MODES)
 
 CATALOG_DIR = Path(__file__).with_name("catalog")
-SECTIONS = ("talking_head", "faceless", "story", "tutorial", "promo", "addon")
-SECTION_NAMES = {"talking_head": "Talking head", "faceless": "Faceless & explainer", "story": "Stories",
+SECTIONS = ("edit", "host", "world", "talking_head", "faceless", "story", "tutorial", "promo", "addon")
+SECTION_NAMES = {"edit": "Edit my video", "host": "Animated hosts", "world": "Animated stories", "talking_head": "Talking head", "faceless": "Faceless & explainer", "story": "Stories",
                  "tutorial": "Tutorials & screen", "promo": "Promo & launch", "addon": "Add-ons"}
 SFX_NAMES = ("whoosh", "pop", "tick", "riser", "none")
 
@@ -184,7 +184,7 @@ class Example(_Strict):
 class Recipe(_Strict):
     id: str
     name: str
-    section: Literal["talking_head", "faceless", "story", "tutorial", "promo", "addon"]
+    section: Literal["edit", "host", "world", "talking_head", "faceless", "story", "tutorial", "promo", "addon"]
     modes: list[str]                     # which kinds of video it works for (VIDEO_MODES)
     footage: str                         # what the creator needs to bring, in plain words
     fits: list[str] = Field(default_factory=list)
@@ -198,6 +198,8 @@ class Recipe(_Strict):
     never: list[str] = Field(default_factory=list)
     checks: list[str] = Field(default_factory=list)
     skin: str                            # a style id from styles.py
+    look: str = ""                       # studio/looks: draws the creator's own video in this style
+    world: str = ""                      # studio/worlds.py: an animated host or story drawn from the script
     credits: str = ""
     example: Optional[Example] = None    # every catalogue style has one; styles from Style Lab do not
 
@@ -231,7 +233,14 @@ class Recipe(_Strict):
             raise ValueError(f"skin {self.skin!r} is not a style in styles.py")
         if len(self.rule) > 160:
             raise ValueError("rule must be one sentence (160 characters or fewer)")
-        if not self.moves:
+        if self.look:
+            from orchestrator.studio.looks import LAYOUTS as LOOK_LAYOUTS, LOOKS
+
+            if self.look not in LOOKS:
+                raise ValueError(f"unknown look {self.look!r}")
+            if bad := [x for x in (self.shots.opener, *self.shots.cycle) if x not in LOOK_LAYOUTS]:
+                raise ValueError(f"a look has no layout {bad[0]!r}")
+        if not self.moves and not self.look and not self.world:
             raise ValueError("a recipe needs at least one move")
         return self
 
@@ -251,9 +260,22 @@ class Recipe(_Strict):
             f"At most one hit block every {self.shots.hits_every} lines.",
             f"Pace: a visual change every {lo:g}-{hi:g}s, never hold one framing over {self.pace.longest_shot:g}s.",
         ]
+        if self.look:
+            parts = [parts[0], parts[1], parts[3], parts[6],
+                     "Layouts to use: face, popin, split, pip, explainer, and broll when there is footage. No hit blocks.",
+                     "A card's headline is 1-3 words taken from the line exactly as spoken; add items only for a spoken list."]
         if self.never:
             parts.append("Never: " + "; ".join(self.never) + ".")
         return "\n".join(parts)
+
+    @property
+    def speakers(self) -> int:
+        """How many people a script for this style can have."""
+        if not self.world:
+            return 1
+        from orchestrator.studio.worlds import WORLDS
+
+        return WORLDS[self.world].get("speakers", 1)
 
     def blocks(self) -> list[str]:
         """The library blocks this style uses, in order of first use."""
@@ -263,13 +285,19 @@ class Recipe(_Strict):
                 seen.append(name)
         return seen
 
+    def fingerprint_json(self) -> str:
+        """The recipe without fields it does not use, so adding one never makes a finished example look stale."""
+        return self.model_dump_json(exclude={k for k in ("look", "world") if not getattr(self, k)})
+
     def public(self) -> dict:
         lo, hi = self.pace.shot
         return {"id": self.id, "section": self.section, "section_name": SECTION_NAMES[self.section],
                 "modes": self.modes, "footage": self.footage, "fits": self.fits, "rule": self.rule,
                 "pace": {"shot": [lo, hi], "label": pace_label(self.pace)},
                 "moves": [m.model_dump() for m in self.moves], "never": self.never, "blocks": self.blocks(),
-                "captions": self.captions.model_dump(), "grade": self.grade}
+                "captions": self.captions.model_dump(), "grade": self.grade,
+                "speakers": self.speakers,
+                "kind": "look" if self.look else "world" if self.world else "classic"}
 
 
 def pace_label(pace: Pace) -> str:
@@ -313,7 +341,20 @@ def load_all() -> dict[str, Recipe]:
         if recipe.id != path.stem:
             raise RecipeError(f"{path.name}: id {recipe.id!r} must match the file name")
         recipes[recipe.id] = recipe
-    return recipes
+    return {**recipes, **_world_recipes()}
+
+
+def _world_recipes() -> dict[str, Recipe]:
+    """Animated hosts and stories are drawn whole by their world; here is only what the editor needs of them."""
+    from orchestrator.studio.worlds import WORLDS
+
+    return {wid: Recipe(id=wid, name=w["name"], section="host" if w["group"] == "host" else "world",
+                        modes=["faceless", "voiceover", "broll"], footage="A script, an idea or a voice recording",
+                        fits=w.get("fits", []), rule=w["tagline"].rstrip(".") + ".", world=wid, skin="kinetic",
+                        shots=Shots(no_face_opener="explainer", no_face_cycle=["explainer", "broll"]),
+                        pace=Pace(shot=(1.2, 5.0), longest_shot=9, line_words=14, min_line=1.4),
+                        captions=Captions(preset="style", words=3), sound=Sound(music_volume=0.12), grade="original")
+            for wid, w in WORLDS.items()}
 
 
 MY_PREFIX = "my-"  # styles learned in Style Lab ("My styles"); catalogue ids never start with it

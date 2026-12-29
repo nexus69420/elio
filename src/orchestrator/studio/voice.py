@@ -87,6 +87,21 @@ def pick_voice(style_id: str = "") -> tuple[str, int]:
     return s.studio_say_voice, rate
 
 
+HINDI_VOICES = ("Lekha", "Kiyara", "Aman")
+OTHER_VOICES = ("Daniel", "Samantha", "Karen", "Rishi", "Moira", "Tessa")
+
+
+def cast(board: Storyboard, first: str) -> dict[int, str]:
+    """A voice for each speaker: the narrator's own for the first, clearly different ones for the rest."""
+    has = available_voices()
+    text = " ".join(s.voiceover for s in board.scenes)
+    hindi = len(re.findall(r"[\u0900-\u097F]", text)) > len(text) * 0.3
+    pool = [v for v in (HINDI_VOICES if hindi else (first, *OTHER_VOICES))
+            for v in [v if v in has else next((x for x in sorted(has) if x.startswith(f"{v} (")), "")] if v]
+    pool = list(dict.fromkeys(pool)) or [first]
+    return {n: pool[k % len(pool)] for k, n in enumerate(sorted({s.speaker for s in board.scenes}))}
+
+
 def _say_to_wav(text: str, out: Path, voice_name: str = "", rate: int = 0) -> None:
     aiff = out.with_suffix(".aiff")
     s = config.settings
@@ -115,10 +130,12 @@ def _word_times(words: list[str], start: float, speech: float) -> list[tuple[str
     return out
 
 
-def synthesize(board: Storyboard, project: Path, style_id: str = "") -> tuple[str, list[SceneTiming], float]:
+def synthesize(board: Storyboard, project: Path, style_id: str = "", *, pad: float = SCENE_PAD_SEC,
+               shortest: float = MIN_SCENE_SEC) -> tuple[str, list[SceneTiming], float]:
     """Write audio/voice.wav (if voiced) and return (provider, timings, total seconds)."""
     provider = resolve_provider()
     voice_name, rate = pick_voice(style_id) if provider == "say" else ("", 0)
+    voices = cast(board, voice_name) if provider == "say" else {}
     audio_dir = project / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
     timings: list[SceneTiming] = []
@@ -128,12 +145,12 @@ def synthesize(board: Storyboard, project: Path, style_id: str = "") -> tuple[st
         words = _words(scene.voiceover or scene.headline)
         if provider == "say":
             clip = audio_dir / f"scene_{index:02d}.wav"
-            _say_to_wav(" ".join(words), clip, voice_name, rate)
+            _say_to_wav(" ".join(words), clip, voices.get(scene.speaker, voice_name), rate)
             speech = _wav_seconds(clip)
             clips.append(clip)
         else:
             speech = len(words) / WORDS_PER_SEC_SILENT
-        duration = round(max(MIN_SCENE_SEC, speech + SCENE_PAD_SEC), 3)
+        duration = round(max(shortest, speech + pad), 3)
         timings.append(SceneTiming(start=round(cursor, 3), duration=duration,
                                    words=_word_times(words, cursor + 0.1, speech)))
         cursor += duration

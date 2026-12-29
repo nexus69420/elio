@@ -1,0 +1,26 @@
+id: top-stage
+name: Top Stage
+section: edit
+modes: [talking_head]
+footage: Any clip of you talking
+fits: [explainers, science, money]
+rule: "You talk below while simple shapes act out every line on a stage above you."
+look: top-stage
+shots:
+  opener: split
+  cycle: [split, split, face, split, split]
+  broll_every: 0
+  cameras: [hold, hold, hold]
+pace: {shot: [1.6, 4.0], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 10, min_line: 1.4}
+captions: {preset: style, words: 3}
+sound: {layout_change: whoosh, card: pop, punch: none, music_volume: 0.14}
+grade: clean
+never:
+  - anything over the eyes or mouth
+  - two ideas on screen at once
+skin: kinetic
+example:
+  script: "Every coffee costs you more than money. You pay with sleep, because caffeine stays for 6 hours. So drink the last cup before lunch. Your brain will thank you at night."
+  speaker: true
+  look: 2
+  voice: Karen

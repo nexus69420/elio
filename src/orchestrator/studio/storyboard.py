@@ -37,6 +37,11 @@ def _user_prompt(brief: str, style: str, previous: Optional[Storyboard], note: s
         parts.append(f"Editing rule: {recipe.rule} Pace: one scene every {lo:g}-{hi:g} seconds of voiceover, "
                      "so size each scene's voiceover to fit."
                      + (" Never: " + "; ".join(recipe.never) + "." if recipe.never else ""))
+    if recipe is not None and recipe.world:
+        parts.append("Characters act this out word for word, so write each scene's voiceover as spoken lines, one or two short sentences.")
+        if recipe.speakers > 1:
+            parts.append(f'It is a conversation between up to {recipe.speakers} characters. Give every scene "speaker" (a number from 0) and '
+                         '"name" (that character\'s first name, always the same for the same number), and let them answer each other.')
     if previous is not None:
         parts.append("Previous storyboard (revise it, keep what the note does not change):\n"
                      + previous.model_dump_json())

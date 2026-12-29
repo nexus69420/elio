@@ -1,0 +1,26 @@
+id: behind-you
+name: Behind You
+section: edit
+modes: [talking_head]
+footage: Any clip of you talking, one person in frame
+fits: [strong opinions, motivation, hooks]
+rule: "The word that matters stands behind your head, so you are always in front of your own point."
+look: behind-you
+shots:
+  opener: popin
+  cycle: [popin, face, popin, popin]
+  broll_every: 5
+  cameras: [push, hold, push]
+pace: {shot: [1.8, 4.5], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 11, min_line: 1.4}
+captions: {preset: style, words: 3}
+sound: {layout_change: none, card: none, punch: tick, music_volume: 0.16}
+grade: clean
+never:
+  - anything over the eyes or mouth
+  - two ideas on screen at once
+skin: kinetic
+example:
+  script: "Discipline is not a feeling. Nobody wakes up ready to run. You build it with small promises that you keep. Keep one promise today, and tomorrow gets easier."
+  speaker: true
+  look: 1
+  voice: Daniel

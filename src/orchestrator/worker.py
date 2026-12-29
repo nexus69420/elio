@@ -49,7 +49,21 @@ def ingest_edit_job(self, reel_id: str) -> dict:
     from orchestrator.studio.editor_pipeline import ingest
 
     reel = asyncio.run(ingest(reel_id))
+    if reel.mode == "talking_head" and reel.edit is not None and reel.edit.words:
+        preview_looks_job.delay(reel_id)
     return {"id": reel.id, "status": reel.status.value}
+
+
+@celery_app.task(name="studio.preview_looks", bind=True)
+def preview_looks_job(self, reel_id: str) -> int:
+    from orchestrator.studio import store
+    from orchestrator.studio.editor_pipeline import source_duration
+    from orchestrator.studio.looks import preview
+
+    reel = store.reel_store.get(reel_id)
+    if reel is None or reel.edit is None or not reel.edit.words:
+        return 0
+    return preview.draw(store.project_dir(reel.id), reel, source_duration=source_duration(reel))
 
 
 @celery_app.task(name="studio.render_edit", bind=True)

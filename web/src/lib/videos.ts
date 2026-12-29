@@ -8,7 +8,7 @@ export function videoTitle(r: Reel): string {
 }
 
 export const MODE_LABEL: Record<string, string> = {
-  talking_head: "Talking head", voiceover: "Voice to video", faceless: "Faceless", broll: "B-roll story",
+  talking_head: "My video", voiceover: "From a recording", faceless: "Animated", broll: "Pictures and voice",
 };
 
 export type VideoState = { label: string; tone: "" | "good" | "warn" | "bad"; group: "working" | "todo" | "ready" | "scheduled" | "posted" | "failed" };

@@ -14,6 +14,39 @@
   "seconds": 11.7,
   "typical_shot": 1.93
  },
+ "behind-you": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "popin",
+   "face"
+  ],
+  "made_from": "686226fdfc0712b2",
+  "notes": [],
+  "seconds": 8.6,
+  "typical_shot": 2.75
+ },
+ "block-town": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "0fe4f46e3a43170d",
+  "notes": [],
+  "seconds": 26.1,
+  "typical_shot": 1.99
+ },
  "blocky": {
   "hits": [],
   "layouts": [
@@ -97,6 +130,42 @@
   "seconds": 12.8,
   "typical_shot": 2.52
  },
+ "clean-cut": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "face",
+   "popin",
+   "face"
+  ],
+  "made_from": "31290f5508084584",
+  "notes": [],
+  "seconds": 9.3,
+  "typical_shot": 2.76
+ },
+ "creature-host": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "c8edb5af2803f6db",
+  "notes": [],
+  "seconds": 24.6,
+  "typical_shot": 1.84
+ },
  "data-desk": {
   "hits": [
    "counter"
@@ -142,6 +211,25 @@
   "notes": [],
   "seconds": 14.7,
   "typical_shot": 2.5
+ },
+ "dilemma": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "fb6d641dde74279c",
+  "notes": [],
+  "seconds": 23.0,
+  "typical_shot": 2.68
  },
  "documentary": {
   "hits": [],
@@ -189,6 +277,38 @@
   "notes": [],
   "seconds": 15.4,
   "typical_shot": 2.66
+ },
+ "glass-cards": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "split",
+   "popin",
+   "face"
+  ],
+  "made_from": "0a3076fe95d6592d",
+  "notes": [],
+  "seconds": 8.1,
+  "typical_shot": 1.96
+ },
+ "ink-room": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "3586c655ca68fa4d",
+  "notes": [],
+  "seconds": 24.8,
+  "typical_shot": 2.79
  },
  "jump-cut": {
   "hits": [
@@ -238,6 +358,32 @@
   "seconds": 10.9,
   "typical_shot": 3.18
  },
+ "live-checklist": {
+  "hits": [],
+  "layouts": [
+   "face",
+   "popin",
+   "popin",
+   "popin"
+  ],
+  "made_from": "9752b67f3ce589c0",
+  "notes": [],
+  "seconds": 11.3,
+  "typical_shot": 2.79
+ },
+ "marker-notes": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "face",
+   "popin",
+   "explainer"
+  ],
+  "made_from": "4c460a8dc388d2e5",
+  "notes": [],
+  "seconds": 8.7,
+  "typical_shot": 2.3
+ },
  "midnight": {
   "hits": [],
   "layouts": [
@@ -269,6 +415,46 @@
   "notes": [],
   "seconds": 14.4,
   "typical_shot": 2.3
+ },
+ "news-host": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "751669f4482865e9",
+  "notes": [],
+  "seconds": 20.5,
+  "typical_shot": 2.22
+ },
+ "night-desk": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "55c4f584c4b9f279",
+  "notes": [],
+  "seconds": 26.1,
+  "typical_shot": 1.6
  },
  "notebook": {
   "hits": [],
@@ -302,6 +488,68 @@
   "seconds": 10.8,
   "typical_shot": 1.84
  },
+ "one-colour": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "explainer",
+   "split"
+  ],
+  "made_from": "480599ebf3fcf08e",
+  "notes": [],
+  "seconds": 8.5,
+  "typical_shot": 2.08
+ },
+ "paper-cut": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "popin",
+   "popin",
+   "face"
+  ],
+  "made_from": "b907cf7cd8e30df6",
+  "notes": [],
+  "seconds": 9.5,
+  "typical_shot": 2.47
+ },
+ "paper-theatre": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "189df9fbe843b21c",
+  "notes": [],
+  "seconds": 20.7,
+  "typical_shot": 2.42
+ },
+ "pocket-arcade": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "e1c26f6ff6c8ab01",
+  "notes": [],
+  "seconds": 21.7,
+  "typical_shot": 2.24
+ },
  "podcast-clip": {
   "hits": [],
   "layouts": [
@@ -314,6 +562,19 @@
   "notes": [],
   "seconds": 15.3,
   "typical_shot": 4.04
+ },
+ "podcast-film": {
+  "hits": [],
+  "layouts": [
+   "face",
+   "split",
+   "face",
+   "face"
+  ],
+  "made_from": "fc6b57739f4f3b20",
+  "notes": [],
+  "seconds": 11.1,
+  "typical_shot": 2.86
  },
  "postcard": {
   "hits": [],
@@ -344,6 +605,18 @@
   "made_from": "b8d87331c219e16e",
   "notes": [],
   "seconds": 11.0,
+  "typical_shot": 2.54
+ },
+ "say-it-loud": {
+  "hits": [],
+  "layouts": [
+   "face",
+   "explainer",
+   "face"
+  ],
+  "made_from": "62dbf98a20ecb6f2",
+  "notes": [],
+  "seconds": 8.1,
   "typical_shot": 2.54
  },
  "scrapbook": {
@@ -415,6 +688,43 @@
   "seconds": 13.0,
   "typical_shot": 2.31
  },
+ "stick-fable": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "e89c877bbdb183d9",
+  "notes": [],
+  "seconds": 21.4,
+  "typical_shot": 2.23
+ },
+ "studio-host": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer",
+   "explainer"
+  ],
+  "made_from": "0273352e93a80053",
+  "notes": [],
+  "seconds": 21.8,
+  "typical_shot": 2.3
+ },
  "terminal": {
   "hits": [],
   "layouts": [
@@ -427,6 +737,18 @@
   "notes": [],
   "seconds": 11.4,
   "typical_shot": 2.98
+ },
+ "top-stage": {
+  "hits": [],
+  "layouts": [
+   "split",
+   "split",
+   "split"
+  ],
+  "made_from": "b031744841d6a7e2",
+  "notes": [],
+  "seconds": 9.2,
+  "typical_shot": 3.38
  },
  "whiteboard": {
   "hits": [],

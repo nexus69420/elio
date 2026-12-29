@@ -24,7 +24,7 @@ def test_every_style_has_a_valid_recipe():
     from orchestrator.studio.recipes import load_all
     from orchestrator.studio.styles import STYLES
 
-    recipes = load_all()
+    recipes = {i: r for i, r in load_all().items() if not r.look and not r.world}
     assert set(recipes) == set(STYLES)
     for rid, recipe in recipes.items():
         assert recipe.skin == rid and recipe.moves and recipe.rule.endswith(".")

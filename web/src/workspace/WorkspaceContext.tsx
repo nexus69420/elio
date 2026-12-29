@@ -47,9 +47,9 @@ type WorkspaceValue = {
   /** The video the Editor or Studio is showing. Kept in the address. */
   videoId: string;
   setVideoId: (id: string) => void;
-  /** Go to a video where it is worked on: its Editor, or Studio for a faceless one. */
+  /** Go to a video where it is worked on: its Editor, or Studio for one from the old prompt-only maker. */
   goTo: (p: Page) => void;
-  openVideo: (reel: { id: string; mode?: string }) => void;
+  openVideo: (reel: { id: string; edit?: unknown }) => void;
   /** A style chosen on the Styles page for the next video; Home reads it, then clears it. */
   pickedStyle: string;
   setPickedStyle: (id: string) => void;
@@ -193,9 +193,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (next === "editor") setVideoId((id) => lastEdited.current || id);
     setPage(next);
   }, []);
-  const openVideo = useCallback((reel: { id: string; mode?: string }) => {
+  const openVideo = useCallback((reel: { id: string; edit?: unknown }) => {
     setVideoId(reel.id);
-    setPage(reel.mode && reel.mode !== "faceless" ? "editor" : "studio");
+    setPage(reel.edit ? "editor" : "studio");
   }, []);
   const [error, setError] = useState("");
   const [connectionIssue, setConnectionIssue] = useState("");

@@ -4,11 +4,14 @@ import type { EditLine, LineHit } from "../../api";
 import { fmt, LAYOUT_COLOR, lineText } from "./shared";
 import type { LoadedEditor } from "./useEditor";
 
+const CLASSIC = ["face", "popin", "split", "pip", "broll", "explainer"];
 const LIST_LAYOUTS = ["chat", "stack", "bars", "typer"];
 const indexes = (l: EditLine) => Array.from({ length: l.last - l.first + 1 }, (_, k) => l.first + k);
 
 function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine; n: number; onMedia: () => void }) {
   const { edit, meta, broll, hasFace } = ed;
+  const world = ed.kind === "world";
+  const cast = world && ed.reel.mode === "voiceover" ? ed.styles.find((s) => s.id === ed.reel.style)?.recipe?.speakers || 1 : 1;
   const set = (mut: (l: EditLine) => void, now = true) => ed.changeLine(line.id, mut, { now });
   const words = indexes(line).map((i) => ({ i, text: edit.words[i].text }));
   const longest = words.reduce((a, b) => (b.text.length > a.text.length ? b : a), words[0]).i;
@@ -37,17 +40,25 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
   return (
     <div className="ed-line-body">
       <p className="ed-line-full">{lineText(edit, line)}</p>
-      <div className="ed-layouts" role="radiogroup" aria-label={`Layout for line ${n + 1}`}>
-        {(meta?.layouts || []).filter((l) => hasFace || l.faceless).map((l) => (
+      {!world && <div className="ed-layouts" role="radiogroup" aria-label={`Layout for line ${n + 1}`}>
+        {(meta?.layouts || []).filter((l) => (ed.kind === "look" ? CLASSIC.includes(l.id) : hasFace || l.faceless)).map((l) => (
           <button key={l.id} type="button" role="radio" aria-checked={line.layout === l.id} title={`${l.hint} Needs ${l.needs}.`} className={line.layout === l.id ? "on" : ""} onClick={() => pickLayout(l.id, l.uses_card)}>
             <i style={{ background: LAYOUT_COLOR[l.id] }} /> {l.name}
           </button>
         ))}
-      </div>
-
-      {["broll", "pip", "wall"].includes(line.layout) && (broll.length ? (
+      </div>}
+      {cast > 1 && (
         <label className="ed-field">
-          <span>{line.layout === "wall" ? "First picture" : "Clip"}</span>
+          <span>Who says it</span>
+          <select value={line.card?.speaker || 0} onChange={(e) => set((x) => { if (x.card) x.card.speaker = parseInt(e.target.value, 10); })}>
+            {Array.from({ length: cast }, (_, k) => <option key={k} value={k}>Character {k + 1}</option>)}
+          </select>
+        </label>
+      )}
+
+      {(world || ["broll", "pip", "wall"].includes(line.layout) || (ed.kind === "look" && line.layout === "split")) && (broll.length ? (
+        <label className="ed-field">
+          <span>{line.layout === "wall" ? "First picture" : "Clip or photo"}</span>
           <select value={line.broll} onChange={(e) => set((x) => { x.broll = e.target.value; })}>
             <option value="">None</option>
             {broll.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
@@ -76,7 +87,7 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
 
       {card && (
         <label className="ed-field">
-          <span>Card text</span>
+          <span>{world ? "Words on screen" : "Card text"}</span>
           <input value={card.headline} onChange={(e) => set((x) => { x.card!.headline = e.target.value || " "; }, false)} placeholder="Up to 7 words" />
         </label>
       )}
@@ -138,7 +149,7 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
             </div>
           );
         })}
-        {!hits.length && (
+        {!hits.length && !world && (
           <label className="ed-field">
             <span>Effect</span>
             <select value="" onChange={(e) => { if (e.target.value) addHit(e.target.value as LineHit["block"]); }}>
@@ -163,9 +174,9 @@ export function StoryPanel({ ed, live, selected, onSelect, onSeek, onMedia }: {
     <>
       <div className="ed-head">
         <h3>Storyboard</h3>
-        <button type="button" className="btn btn-ghost btn-sm" title="Let the Director choose new layouts for every line" onClick={() => ed.post("/edit/redirect")}>
+        {ed.kind !== "world" && <button type="button" className="btn btn-ghost btn-sm" title="Let the Director choose new layouts for every line" onClick={() => ed.post("/edit/redirect")}>
           <Sparkles size={14} /> Redo all
-        </button>
+        </button>}
       </div>
       <ol className="ed-lines">
         {edit.lines.map((line, n) => {
@@ -175,7 +186,7 @@ export function StoryPanel({ ed, live, selected, onSelect, onSeek, onMedia }: {
             <li key={line.id} ref={on ? open : undefined} className={`ed-line ${on ? "on" : ""} ${live === line.id ? "live" : ""} ${span ? "" : "gone"}`}>
               <button type="button" className="ed-line-head" aria-expanded={on} onClick={() => { onSelect(on ? "" : line.id); if (!on && span) onSeek(span.start); }}>
                 <span className="ed-line-n" style={{ background: LAYOUT_COLOR[line.layout] }}>{n + 1}</span>
-                <span className="ed-line-text">{on ? meta?.layouts.find((l) => l.id === line.layout)?.name : lineText(edit, line)}</span>
+                <span className="ed-line-text">{on && ed.kind !== "world" ? meta?.layouts.find((l) => l.id === line.layout)?.name : lineText(edit, line)}</span>
                 <span className="muted mono">{span ? fmt(span.start) : "cut"}</span>
               </button>
               {on && <LineEditor ed={ed} line={line} n={n} onMedia={onMedia} />}

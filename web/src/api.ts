@@ -185,6 +185,8 @@ export type StudioScene = {
   items: string[];
   stat: string;
   voiceover: string;
+  speaker?: number; // who says it, in a script with more than one voice
+  name?: string;
 };
 
 export type Reel = {
@@ -239,6 +241,7 @@ export type StudioStyle = {
   bg: string;
   voice: string;
   recipe?: StyleRecipe;
+  retired?: boolean; // no longer offered; videos made with it keep working
   mine?: boolean; // learned in Style Lab
   skin?: string;
   lab_id?: string;
@@ -261,6 +264,8 @@ export type StyleRecipe = {
   captions: { preset: string; words: number };
   grade: string;
   blocks: string[];
+  kind: "look" | "world" | "classic"; // edits your own video | draws its own characters | an older style
+  speakers: number;
 };
 
 export type LabStatus = "scanning" | "reading" | "drafted" | "trying" | "ready" | "saved" | "failed";
@@ -335,6 +340,7 @@ export type SocialAccount = {
 };
 
 export type StudioDoctor = {
+  writer?: boolean; // a model is connected that can write scripts
   render_ready: boolean;
   checks: Record<string, { ok: boolean; detail: string; fix: string; optional?: boolean }>;
 };

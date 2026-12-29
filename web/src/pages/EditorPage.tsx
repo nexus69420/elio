@@ -39,7 +39,7 @@ export function EditorPage() {
   const inspector = useRef<HTMLDivElement>(null);
 
   // no video chosen, or one that is not edited here (faceless, deleted): open the newest that is
-  const wrong = !videoId || ed.missing === videoId || (!!reel && reel.id === videoId && (!reel.mode || reel.mode === "faceless"));
+  const wrong = !videoId || ed.missing === videoId || (!!reel && reel.id === videoId && !reel.edit);
   const fallback = projects?.find((p) => p.id !== videoId)?.id || "";
   useEffect(() => { if (wrong && fallback) setVideoId(fallback); }, [wrong, fallback, setVideoId]);
 
@@ -184,7 +184,7 @@ export function EditorPage() {
           {edit && <AskBar ed={ed} />}
         </section>
         <Stage
-          ref={frame} src={src} failed={failed} waiting={failed ? "No preview" : reel?.stage_detail && !edit ? reel.stage_detail : "Loading"} time={time} total={timeline?.total || 0} playing={playing} muted={muted}
+          ref={frame} src={src} failed={failed} waiting={failed ? "No preview" : reel?.stage_detail && !edit?.words?.length ? reel.stage_detail : "Loading"} time={time} total={timeline?.total || 0} playing={playing} muted={muted}
           onLoad={onFrameLoad} onPlay={() => play(!playing)} onSeek={seek}
           onMute={() => { send("mute", { value: !muted }); setMuted(!muted); }}
         />

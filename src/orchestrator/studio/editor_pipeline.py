@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from pathlib import Path
 from typing import Any
 
 from orchestrator.llm import client as llm_mod
 from orchestrator.studio import edit as edit_mod
-from orchestrator.studio import footage, media, render
+from orchestrator.studio import footage, media, render, speaker
 from orchestrator.studio import store as store_mod
 from orchestrator.studio.crew import studio_crew
 from orchestrator.studio.review import _check_report
 from orchestrator.studio.schemas import Asset, Edit, Reel, ReelStatus
 from orchestrator.studio.recipes import get_recipe, pace_notes
+
+log = logging.getLogger(__name__)
 
 
 def _set(reel: Reel, status: ReelStatus, detail: str = "", **fields) -> Reel:
@@ -99,6 +102,23 @@ def _apply_crew_defaults(edit: Edit, *, generated_voice: bool) -> None:
         edit.caption = "none"
 
 
+def generated(reel: Reel) -> bool:
+    """Elio wrote or read out the script, so there are no pauses or fillers to cut."""
+    return reel.mode in ("broll", "faceless")
+
+
+def study_speaker(project: Path, src: Asset) -> None:
+    """Find the speaker's face and cut them out, so styles can frame them and put things behind them.
+    Never stops the edit: without it, styles keep the speaker in a frame."""
+    try:
+        src.face = src.face or speaker.find_face(project / src.path)
+        cut = src.path.rsplit(".", 1)[0] + "_cut.webm"
+        if src.face and not src.cutout and speaker.cut_out(project / src.path, project / cut):
+            src.cutout = cut
+    except Exception:  # noqa: BLE001 - a missing cut-out only means a simpler picture
+        log.exception("could not study the speaker in %s", src.path)
+
+
 async def ingest(reel_id: str) -> Reel:
     store = store_mod.reel_store
     reel = store.get(reel_id)
@@ -147,21 +167,32 @@ async def ingest(reel_id: str) -> Reel:
         broll = [a for a in reel.assets if a.role == "broll"]
         music = next((a for a in reel.assets if a.role == "music"), None)
         recipe = get_recipe(reel.style)
-        if reel.mode == "broll":
+        world = recipe.world if recipe is not None else ""
+        if generated(reel):
             from orchestrator.studio import voice
             from orchestrator.studio.storyboard import write_storyboard
 
-            reel = _set(reel, ReelStatus.ingesting, "Writing the script")
-            board = await write_storyboard(reel.prompt, reel.style)
+            if reel.script.strip():
+                from orchestrator.studio.worlds import script_board
+
+                board = script_board(reel.script)
+            else:
+                reel = _set(reel, ReelStatus.ingesting, "Writing the script")
+                board = await write_storyboard(reel.prompt, reel.style)
             reel = _set(reel, ReelStatus.ingesting, "Recording the voiceover", storyboard=board)
-            provider, timings, total = voice.synthesize(board, project, reel.style)
+            provider, timings, total = voice.synthesize(board, project, reel.style,
+                                                               **({"pad": 0.25, "shortest": 0.6} if world else {}))
             words, lines = edit_mod.lines_from_storyboard(board, timings)
             assets = [a for a in reel.assets if a.role != "source"]
             if provider != "none":
                 assets.append(Asset(id="as_voice", kind="audio", role="source", name="Generated voice",
                                     path="audio/voice.wav", duration=total, has_audio=True))
             b = 0
-            for k, line in enumerate(lines):  # the recipe decides when to cut away to B-roll
+            for k, line in enumerate(lines if world else []):  # pictures appear inside the scene, spread over the story
+                line.why = ""
+                if broll and k * len(broll) // len(lines) != (k - 1) * len(broll) // len(lines):
+                    line.broll = broll[k * len(broll) // len(lines)].id
+            for k, line in enumerate([] if world else lines):  # the recipe decides when to cut away to B-roll
                 if edit_mod.layout_for(k, has_face=False, has_broll=bool(broll), shots=recipe.shots) == "broll":
                     line.layout, line.broll, line.why = "broll", broll[b % len(broll)].id, edit_mod.WHY["broll"]
                     b += 1
@@ -176,7 +207,10 @@ async def ingest(reel_id: str) -> Reel:
 
             reel = _set(reel, ReelStatus.ingesting, "Listening to every word")
             language = reel.edit.language if reel.edit else ""
-            words, detected = await asyncio.to_thread(transcribe, project / src.path, language)
+            jobs = [asyncio.to_thread(transcribe, project / src.path, language)]
+            if reel.mode == "talking_head":
+                jobs.append(asyncio.to_thread(study_speaker, project, src))
+            words, detected = (await asyncio.gather(*jobs))[0]
             edit_mod.mark_fillers(words)
             director = studio_crew.get("director")
             reel = _set(reel, ReelStatus.ingesting, "Director is storyboarding each line")
@@ -184,8 +218,8 @@ async def ingest(reel_id: str) -> Reel:
                                           director["instructions"], director["model"])
             edit = Edit(source=src.id, language=detected, words=words, lines=lines,
                         music=music.id if music else "")
-        apply_recipe_defaults(edit, recipe, generated_voice=reel.mode == "broll")
-        _apply_crew_defaults(edit, generated_voice=reel.mode == "broll")
+        apply_recipe_defaults(edit, recipe, generated_voice=generated(reel))
+        _apply_crew_defaults(edit, generated_voice=generated(reel))
         reel.edit = edit
         footage.write_footage_project(project, reel, source_duration=source_duration(reel))
         tl = edit_mod.build_timeline(edit, source_duration(reel))

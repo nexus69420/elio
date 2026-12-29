@@ -18,13 +18,13 @@ export function DesignPanel({ ed }: { ed: LoadedEditor }) {
       <label className="ed-field">
         <span>Look</span>
         <select value={edit.caption} onChange={(e) => change((d) => { d.caption = e.target.value; }, now)}>
-          {(meta?.captions || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {(meta?.captions || []).filter((c) => (ed.kind === "world" ? ["style", "none"].includes(c.id) : ed.kind === "look" || c.id !== "style")).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       </label>
-      <label className="ed-range">
+      {ed.kind !== "world" && <label className="ed-range">
         <span>Words at a time <b>{edit.caption_words}</b></span>
         <input type="range" min={1} max={6} value={edit.caption_words} onChange={(e) => change((d) => { d.caption_words = parseInt(e.target.value, 10); })} />
-      </label>
+      </label>}
       <div className="ed-swatches" role="radiogroup" aria-label="Highlight colour">
         {ACCENTS.map(([c, name]) => (
           <button key={name} type="button" role="radio" aria-checked={edit.accent === c} aria-label={name} title={name} className={`ed-swatch ${edit.accent === c ? "on" : ""}`} style={{ background: c || accent }} onClick={() => change((d) => { d.accent = c; }, now)}>
@@ -33,7 +33,7 @@ export function DesignPanel({ ed }: { ed: LoadedEditor }) {
         ))}
       </div>
 
-      <h4>Colour</h4>
+      {ed.kind !== "world" && <><h4>Colour</h4>
       <div className="ed-grades">
         {(meta?.grades || []).map((g) => (
           <button key={g.id} type="button" aria-pressed={edit.grade === g.id} className={`ed-grade ${edit.grade === g.id ? "on" : ""}`} onClick={() => change((d) => { d.grade = g.id; }, now)}>
@@ -41,7 +41,7 @@ export function DesignPanel({ ed }: { ed: LoadedEditor }) {
             {g.name}
           </button>
         ))}
-      </div>
+      </div></>}
 
       <h4>Sound</h4>
       <label className="switch ed-row">

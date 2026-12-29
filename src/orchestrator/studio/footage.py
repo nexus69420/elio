@@ -109,6 +109,18 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
     edit = reel.edit
     if edit is None:
         raise ValueError("This video has no edit yet")
+    recipe = get_recipe(reel.style)
+    if recipe is not None and recipe.world:
+        from orchestrator.studio.worlds import build_world_html
+
+        return build_world_html(reel, recipe.world, source_duration=source_duration, preview=preview)
+    on_camera = _asset(reel, edit.source)
+    if recipe is not None and recipe.look and reel.mode == "talking_head" and on_camera is not None and on_camera.kind == "video":
+        from orchestrator.studio.looks import LOOKS, build_look_html
+
+        return build_look_html(reel, LOOKS[recipe.look], source_duration=source_duration, preview=preview)
+    if edit.caption == "style":  # these older styles have no caption design of their own
+        edit = edit.model_copy(update={"caption": "bold"})
     style = get_style(reel.style)
     c = dict(style["colors"])
     if edit.accent:

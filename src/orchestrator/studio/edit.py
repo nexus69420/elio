@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from orchestrator.llm import client as llm_mod
-from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, FACELESS_LAYOUTS, GRADES, HITS, LAYOUTS, Asset,
+from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, CLASSIC_LAYOUTS, FACELESS_LAYOUTS, GRADES, HITS, LAYOUTS, Asset,
                                          Edit, Hit, Line, Scene,
                                          SceneTiming, Storyboard, Word)
 
@@ -274,6 +274,23 @@ def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None) ->
         card = None if layout in ("face", "broll") else make_card(text, k, hook=k == 0)
         lines.append(Line(first=first, last=last, layout=layout, camera=camera, card=card, broll=asset,
                           media=media, zoom_word=zoom, why=WHY.get(layout, "")))
+    if recipe is not None and recipe.look:
+        from orchestrator.studio.looks.stage import look_card, numbered, spoken
+
+        points = [line for line in lines if numbered(spoken(words, line))]
+        if recipe.look == "live-checklist" and has_face and len(points) > 1:  # only what is counted off goes on the list
+            for line in lines:
+                line.layout = "broll" if line.layout == "broll" else "popin" if line in points else "face"
+                line.broll = line.broll if line.layout == "broll" else ""
+                line.why = WHY[line.layout]
+        for line in lines:
+            line.card = None if line.layout in ("face", "broll") else look_card(words, line)
+        return lines
+    if recipe is not None and recipe.world:
+        for line in lines:  # every line is acted out; a picture is something the world shows, not a cutaway
+            line.layout, line.why = "explainer", ""
+            line.card = line.card or make_card(line_text(words, line), 1)
+        return lines
     if recipe is not None:
         apply_block_moves(lines, words, recipe, has_face=has_face, broll=broll)
     for line in lines:  # a frame that cannot work with what this line has falls back to a card
@@ -425,7 +442,7 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
                  instructions: str = "", model: str = "") -> list[Line]:
     base = plan_lines(words, mode, broll, recipe)
     client = llm_mod.llm_client
-    if client.stub or not base:
+    if client.stub or not base or (recipe is not None and recipe.world):
         return base
     listing = "\n".join(f"{n}. [words {ln.first}-{ln.last}] {line_text(words, ln)}" for n, ln in enumerate(base))
     assets = ", ".join(f"{a.id} ({a.kind}: {a.name})" for a in broll) or "none"
@@ -446,6 +463,8 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
         except (TypeError, ValueError, IndexError):
             continue
         layout = item.get("layout") if item.get("layout") in LAYOUTS else line.layout
+        if recipe is not None and recipe.look and layout not in CLASSIC_LAYOUTS:
+            layout = line.layout
         if mode != "talking_head" and layout not in FACELESS_LAYOUTS:
             layout = "explainer"
         asset = item.get("broll") if item.get("broll") in ids else ""
@@ -459,7 +478,7 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
             if isinstance(h, dict) and h.get("block") in HITS and isinstance(h.get("word"), int) \
                     and line.first <= h["word"] <= line.last:
                 hits.append(Hit(block=h["block"], word=h["word"], text=str(h.get("text") or "")[:60]))
-        line.hits = hits[:1]
+        line.hits = [] if recipe is not None and recipe.look else hits[:1]
         line.camera = item.get("camera") if item.get("camera") in CAMERAS else line.camera
         zoom = item.get("zoom_word", -1)
         line.zoom_word = zoom if isinstance(zoom, int) and line.first <= zoom <= line.last else -1
@@ -474,6 +493,13 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
                 line.card = line.card or make_card(line_text(words, line), 0)
         elif line.card is None:
             line.card = make_card(line_text(words, line), 0)
+    if recipe is not None and recipe.look:
+        from orchestrator.studio.looks.stage import look_card
+
+        for line in base:  # a look draws a few words, not a sentence
+            if line.card is not None and len(line.card.headline.split()) > 4:
+                line.card = look_card(words, line)
+        return base
     for line in base:  # the model may pick a frame this line cannot fill
         if not _usable(line, words, mode == "talking_head", broll):
             line.layout = "explainer" if line.card is not None or mode != "talking_head" else "face"

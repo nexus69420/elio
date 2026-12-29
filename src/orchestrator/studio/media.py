@@ -77,7 +77,10 @@ def probe(path: Path) -> dict[str, Any]:
 
 
 def normalize_video(src: Path, dst: Path, *, max_width: int = 1080) -> dict[str, Any]:
-    """H.264 30 fps with a keyframe every second (seek-friendly), AAC audio, at most 1080 px wide."""
+    """H.264 30 fps with a keyframe every second (seek-friendly), AAC audio.
+
+    At most `max_width` wide, but a landscape video keeps up to 1920 px of height: it is cropped to 9:16 later,
+    so shrinking it by width would leave a blurry strip."""
     info = probe(src)
     if not info["has_video"]:
         raise MediaError("That file has no video stream.")
@@ -85,7 +88,8 @@ def normalize_video(src: Path, dst: Path, *, max_width: int = 1080) -> dict[str,
         raise MediaError(f"Videos up to {MAX_SOURCE_SEC // 60} minutes for now.")
     dst.parent.mkdir(parents=True, exist_ok=True)
     args = [_tool("ffmpeg"), "-v", "error", "-y", "-i", str(src),
-            "-vf", f"scale='min({max_width},iw)':-2:flags=lanczos,fps=30,format=yuv420p",
+            "-vf", f"scale=-2:'min(ih,max(1920*{max_width}/1080,ih*{max_width}/iw))':flags=lanczos,fps=30,format=yuv420p"
+            if info["width"] > info["height"] else f"scale='min({max_width},iw)':-2:flags=lanczos,fps=30,format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-g", "30", "-keyint_min", "30",
             "-movflags", "+faststart"]
     args += ["-c:a", "aac", "-b:a", "160k", "-ar", "48000"] if info["has_audio"] else ["-an"]

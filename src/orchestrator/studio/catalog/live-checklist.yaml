@@ -1,0 +1,26 @@
+id: live-checklist
+name: Live Checklist
+section: edit
+modes: [talking_head]
+footage: A clip where you go through several points
+fits: [lists, how-to, top 5]
+rule: "Your points wait blurred in a list and fill in one by one as you say them."
+look: live-checklist
+shots:
+  opener: popin
+  cycle: [popin, popin, face, popin]
+  broll_every: 6
+  cameras: [hold, push, hold]
+pace: {shot: [2.0, 5.0], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 13, min_line: 1.4}
+captions: {preset: style, words: 3}
+sound: {layout_change: none, card: pop, punch: tick, music_volume: 0.14}
+grade: clean
+never:
+  - anything over the eyes or mouth
+  - two ideas on screen at once
+skin: kinetic
+example:
+  script: "Three things to check before you rent a house. First, open every tap and test the water. Second, visit at night and listen. Third, ask the neighbours about the owner. Then sign the papers."
+  speaker: true
+  look: 0
+  voice: Samantha

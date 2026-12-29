@@ -22,9 +22,10 @@ def _timed(script: str) -> list:
 
 
 def _recipes():
+    """The classic styles; the looks and worlds that replaced them are tested in test_studio_looks.py."""
     from orchestrator.studio.recipes import load_all
 
-    return load_all()
+    return {i: r for i, r in load_all().items() if not r.look and not r.world}
 
 
 def test_thirty_styles_six_in_each_section():
@@ -159,13 +160,36 @@ def test_a_slow_push_is_not_a_frozen_picture():
     assert fingerprint(push).longest_still < 1
 
 
+def test_every_offered_style_has_a_current_example():
+    from orchestrator.studio import examples
+    from orchestrator.studio.recipes import get_recipe
+    from orchestrator.studio.styles import list_styles
+
+    made = examples.manifest()
+    for style in list_styles():
+        if style.get("retired") or style.get("mine"):
+            continue
+        sid = style["id"]
+        assert made.get(sid, {}).get("made_from") == examples.fingerprint(get_recipe(sid)), \
+            f"{sid} changed: run python -m orchestrator.studio.examples"
+        for ext in ("mp4", "jpg"):
+            assert 3_000 < (examples.EXAMPLES_DIR / f"{sid}.{ext}").stat().st_size < 4_000_000, sid
+
+
+def test_a_story_with_a_cast_asks_the_writer_for_speakers():
+    from orchestrator.studio.storyboard import _user_prompt
+
+    assert '"speaker"' in _user_prompt("saving money", "night-desk", None, "")
+    assert '"speaker"' not in _user_prompt("saving money", "clean-cut", None, "")
+
+
 async def test_examples_are_listed_and_served():
     from httpx import ASGITransport, AsyncClient
 
     from orchestrator.main import app
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        listed = [s for s in (await client.get("/v1/studio/styles")).json() if not s.get("mine")]
+        listed = [s for s in (await client.get("/v1/studio/styles")).json() if s.get("retired")]
         assert len(listed) == 30 and all(s["example"]["seconds"] > 5 for s in listed)
         video = await client.get(listed[-1]["example"]["video"])
         assert video.status_code == 200 and video.headers["content-type"] == "video/mp4"

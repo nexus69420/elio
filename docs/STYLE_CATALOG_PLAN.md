@@ -155,3 +155,17 @@ section 3; the 23 new styles are not learned from particular reels.
 - Music and SFX stay licensed or generated in code.
 - No HyperFrames Pro features, HeyGen account or usage beacon required.
 - Style Lab only learns from videos the creator has the right to use, and says so on upload.
+
+## 7. The 2026-12-29 rebuild
+
+A check of the first 30 styles on a real clip showed that most differed only in colour: 63 of their 103 recipe moves were
+never read by the engine. They were replaced, not patched.
+
+- **Edit my video (10 styles):** each has its own way of drawing the creator (`studio/looks/`). The speaker's face and
+  outline are found on this computer, so captions stay off the face and graphics can go behind it.
+- **Animated hosts (3) and animated stories (7):** characters act out a script or a recording (`studio/worlds.py`,
+  `worlds2d.py`, `worlds3d.py`). They are separate from the styles for uploaded videos.
+- **One editor:** every new video, animated ones included, opens in the same editor. Picking a style cuts the video again.
+- **The first 30** are retired: hidden from the catalogue, still working for videos already made with them.
+- **Renderer:** still HyperFrames, with three.js for the 3D stories.
+- **Previews:** `python -m orchestrator.studio.examples` renders any that are out of date.

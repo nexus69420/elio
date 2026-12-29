@@ -31,7 +31,7 @@ export function useEditor(reelId: string) {
   const loadProjects = useCallback(async () => {
     try {
       const list = await api<Reel[]>("/v1/studio/reels?limit=100");
-      setProjects(list.filter((r) => r.mode && r.mode !== "faceless"));
+      setProjects(list.filter((r) => r.edit));
     } catch (e) {
       setError(errorText(e));
     }
@@ -206,7 +206,16 @@ export function useEditor(reelId: string) {
     if (!edit || !reel) return;
     window.clearTimeout(timer.current);
     pending.current = null;
-    await save(reel.id, edit, style).catch(() => undefined);
+    setBusy(true);
+    try {
+      await save(reel.id, edit, style);
+      const r = await api<Reel>(`/v1/studio/reels/${reel.id}/edit/redirect?style_too=true`, { method: "POST" });
+      accept(r); // a style is how the video is cut, not only its colours; the words you cut stay cut
+    } catch (e) {
+      if (!(e instanceof NotSaved)) setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const rename = (name: string) => run(async (id) => {
@@ -220,6 +229,7 @@ export function useEditor(reelId: string) {
     active, change, changeLine, applyStyle, post, ask, upload, removeAsset, rename, flush,
     broll: (reel?.assets || []).filter((a) => a.role === "broll"),
     hasFace: reel?.mode === "talking_head",
+    kind: styles.find((s) => s.id === reel?.style)?.recipe?.kind || "classic",
   };
 }
 

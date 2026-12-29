@@ -18,6 +18,8 @@ from orchestrator.studio import store as store_mod
 from orchestrator.studio.schemas import (ACTIVE_STATUSES, VIDEO_MODES, Asset, Edit, PublishRequest, Reel,
                                          ReelCreate, ReelRevise, ReelStatus)
 from orchestrator.studio.styles import STYLES, is_style, list_styles
+from orchestrator.llm import client as llm_mod
+from orchestrator.studio.recipes import get_recipe
 
 router = APIRouter(prefix="/v1/studio", dependencies=[Depends(require_actor)])
 
@@ -37,7 +39,7 @@ def _get(reel_id: str) -> Reel:
 
 @router.get("/doctor")
 async def studio_doctor() -> dict:
-    return render.doctor()
+    return {**render.doctor(), "writer": not llm_mod.llm_client.stub}  # writer: a model is connected to write scripts
 
 
 @router.get("/styles")
@@ -231,6 +233,8 @@ async def revise_reel(reel_id: str, body: ReelRevise, actor: str = Depends(requi
     parent = _get(reel_id)
     if parent.status in ACTIVE_STATUSES:
         raise HTTPException(409, "Wait for this reel to finish before revising it")
+    if parent.edit is not None:
+        raise HTTPException(409, "Change this video in the Editor")
     if parent.storyboard is None:
         raise HTTPException(409, "This reel has no storyboard to revise; start a new reel instead")
     child = store_mod.reel_store.save(Reel(prompt=parent.prompt, style=parent.style, parent_id=parent.id,
@@ -245,12 +249,16 @@ async def retry_reel(reel_id: str, actor: str = Depends(require_actor)) -> Reel:
     reel = _get(reel_id)
     if reel.status != ReelStatus.failed:
         raise HTTPException(409, "Only a failed reel can be retried")
+    if reel.edit is not None and reel.edit.words:  # the edit is fine, only the render failed: back to the editor
+        reel.status, reel.error, reel.stage_detail = ReelStatus.editing, "", "Ready to edit"
+        return store_mod.reel_store.save(reel)
     reel.status, reel.error, reel.stage_detail = ReelStatus.queued, "", "Queued again"
+    if reel.edit is not None:
+        reel.status = ReelStatus.ingesting
     reel = store_mod.reel_store.save(reel)
     audit_log.record(actor=actor, action="studio.reel.retry", resource_type="reel", resource_id=reel.id)
-    _enqueue(reel)
+    (_enqueue if reel.edit is None else _enqueue_ingest)(reel)
     return reel
-
 
 
 # ---------------------------------------------------------------- publishing
@@ -344,6 +352,7 @@ async def create_project(
     mode: str = Form(...),
     style: str = Form("kinetic"),
     prompt: str = Form(""),
+    script: str = Form(""),
     language: str = Form(""),
     file: Optional[UploadFile] = File(None),
     broll: list[UploadFile] = File(default=[]),
@@ -357,7 +366,22 @@ async def create_project(
         raise HTTPException(422, f"mode must be one of {', '.join(VIDEO_MODES)}")
     if not is_style(style):
         raise HTTPException(422, "Unknown style")
-    if mode == "faceless":
+    recipe = get_recipe(style)
+    if mode == "talking_head" and recipe is not None and recipe.world:
+        raise HTTPException(422, "That style draws its own host. Pick one from Edit my video, or start from your voice.")
+    if mode in ("voiceover", "faceless", "broll") and recipe is not None and recipe.look:
+        raise HTTPException(422, "That style edits a video of you talking. Pick an animated one instead.")
+    animated = bool(recipe is not None and recipe.world)
+    if animated and mode in ("faceless", "broll"):
+        if len(script.strip()) > 6000:
+            raise HTTPException(422, "Keep the script under 6,000 characters (about six minutes).")
+        if not script.strip():
+            if len(prompt.strip()) < 3:
+                raise HTTPException(422, "Write a script, or describe the video")
+            if llm_mod.llm_client.stub:
+                raise HTTPException(422, "Elio needs an AI model to write a script. Paste your own script, or connect a model in Settings.")
+        prompt = prompt.strip() or script.strip()[:200]
+    elif mode == "faceless":
         if len(prompt.strip()) < 3:
             raise HTTPException(422, "Describe the video")
         reel = store_mod.reel_store.save(Reel(prompt=prompt.strip(), style=style))
@@ -369,7 +393,7 @@ async def create_project(
     if mode == "broll" and len(prompt.strip()) < 3:
         raise HTTPException(422, "Describe the story the B-roll should tell")
     title = prompt.strip() or Path(file.filename or "My video").stem if file else prompt.strip()
-    reel = Reel(prompt=(title or "My video")[:4000], style=style, mode=mode,
+    reel = Reel(prompt=(title or "My video")[:4000], style=style, mode=mode, script=script.strip() if animated else "",
                 status=ReelStatus.ingesting, stage_detail="Uploading")
     reel.edit = Edit(language=language.strip()[:8])
     project = store_mod.project_dir(reel.id)
@@ -402,7 +426,7 @@ async def create_project(
 
 def _editable(reel_id: str) -> Reel:
     reel = _get(reel_id)
-    if reel.mode == "faceless" or reel.edit is None:
+    if reel.edit is None:
         raise HTTPException(409, "This video was made from a prompt; use Revise instead")
     if reel.status in ACTIVE_STATUSES:
         raise HTTPException(409, "Wait for the current step to finish")
@@ -473,17 +497,20 @@ async def ask_editor(reel_id: str, body: AskBody, actor: str = Depends(require_a
 async def redirect_edit(reel_id: str, style_too: bool = False) -> Reel:
     """Ask the Director for a fresh storyboard (layouts, cards, camera) over the same cut."""
     from orchestrator.studio import edit as edit_mod
-    from orchestrator.studio.editor_pipeline import apply_recipe_defaults
-    from orchestrator.studio.recipes import get_recipe
+    from orchestrator.studio.editor_pipeline import apply_recipe_defaults, generated, source_asset, study_speaker
 
     reel = _editable(reel_id)
     director = studio_crew.get("director")
     broll = [a for a in reel.assets if a.role == "broll"]
     recipe = get_recipe(reel.style)
-    reel.edit.lines = await edit_mod.direct(reel.edit.words, reel.mode, broll, recipe,
-                                            director["instructions"], director["model"])
-    if style_too:  # "Use this style's editing": the look numbers follow the recipe as well
-        apply_recipe_defaults(reel.edit, recipe, generated_voice=reel.mode == "broll")
+    if recipe is None or not recipe.world:  # an animated world acts out the lines as they are
+        reel.edit.lines = await edit_mod.direct(reel.edit.words, reel.mode, broll, recipe,
+                                                director["instructions"], director["model"])
+    source = source_asset(reel)
+    if recipe is not None and recipe.look and reel.mode == "talking_head" and source is not None and not source.face:
+        await run_in_threadpool(study_speaker, store_mod.project_dir(reel.id), source)  # a video from before looks existed
+    if style_too:  # the caption, grade and sound settings follow the style as well
+        apply_recipe_defaults(reel.edit, recipe, generated_voice=generated(reel))
     return _touch(reel)
 
 
@@ -566,7 +593,7 @@ async def reel_timeline(reel_id: str) -> dict:
              for n, (ln, sp) in enumerate(zip(reel.edit.lines, tl.line_spans)) if sp]
     zooms = [tl.word_times[ln.zoom_word][0] for ln in reel.edit.lines
              if ln.camera == "punch" and ln.zoom_word in tl.word_times]
-    removed = round(source_duration(reel) - tl.total, 2) if reel.mode != "broll" else 0
+    removed = round(source_duration(reel) - tl.total, 2) if reel.mode in ("talking_head", "voiceover") else 0
     return {"total": tl.total, "lines": lines, "words": {str(k): v for k, v in tl.word_times.items()},
             "zooms": zooms, "removed_sec": max(removed, 0), "segments": len(tl.segments)}
 
@@ -582,7 +609,7 @@ async def studio_layouts() -> dict:
         "layouts": [{**b.public(), "letter": chr(65 + n)} for n, b in enumerate(frames)],
         "hits": [b.public() for b in REGISTRY.values() if b.kind == "hit"],
         "grades": [{"id": k, "name": v} for k, v in GRADE_LABELS.items()],
-        "captions": [{"id": "bold", "name": "Bold"}, {"id": "boxed", "name": "Boxed (style colours)"},
+        "captions": [{"id": "style", "name": "Made for this style"}, {"id": "bold", "name": "Bold"}, {"id": "boxed", "name": "Boxed (style colours)"},
                      {"id": "karaoke", "name": "Word by word"}, {"id": "minimal", "name": "Minimal"},
                      {"id": "none", "name": "Off"}],
         "cameras": [{"id": "hold", "name": "Hold"}, {"id": "push", "name": "Slow push-in"},
@@ -806,6 +833,8 @@ async def studio_media(reel_id: str, token: str, path: str):
                                         root / "thumb.jpg", 360)
             except media.MediaError:
                 pass
+    if path.startswith("looks/") and not (root / path).is_file():
+        raise HTTPException(404, "Still being drawn", headers={"Cache-Control": "no-store"})
     if path == "cover.jpg":
         await run_in_threadpool(_make_cover, reel, root)
     target = (root / path).resolve()
@@ -813,5 +842,7 @@ async def studio_media(reel_id: str, token: str, path: str):
         raise HTTPException(404, "Not found")
     if target.suffix.lower() in (".html", ".json", ".md"):
         raise HTTPException(404, "Not found")
-    return FileResponse(target)
+    # the preview runs in a sandboxed frame with no origin of its own, and 3D scenes read pictures as textures;
+    # the address already carries this video's secret token
+    return FileResponse(target, headers={"Access-Control-Allow-Origin": "*"})
 

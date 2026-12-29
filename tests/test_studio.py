@@ -215,7 +215,7 @@ async def test_studio_api_review_flow(monkeypatch):
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         styles = (await client.get("/v1/studio/styles")).json()
-        assert [s for s in styles if not s.get("mine")][0]["id"] == "kinetic"  # built-ins follow My styles
+        assert [s for s in styles if not s.get("mine")][0]["id"] == "clean-cut"  # built-ins follow My styles
         bad = await client.post("/v1/studio/reels", json={"prompt": "hello there", "style": "nope"})
         assert bad.status_code == 422
         created = (await client.post("/v1/studio/reels", json={"prompt": "Why code-made reels win"})).json()

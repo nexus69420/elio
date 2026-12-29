@@ -16,7 +16,7 @@ function ExampleClip({ style, playing }: { style: StudioStyle; playing: boolean 
   return <video ref={ref} src={API + style.example!.video} poster={API + style.example!.poster} muted loop playsInline preload="none" />;
 }
 
-/** The style's real composition with sample text, for faceless videos and styles without a rendered example. */
+/** The style's real composition with sample text, for styles without a rendered example. */
 function LivePreview({ style, playing }: { style: StudioStyle; playing: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
@@ -48,8 +48,8 @@ function LivePreview({ style, playing }: { style: StudioStyle; playing: boolean 
 }
 
 /** Every look that fits the video, side by side. Arrow keys move the choice from anywhere but a text field. */
-export function StyleStrip({ styles, value, live, onChange, onBrowse }: {
-  styles: StudioStyle[]; value: string; live: boolean; onChange: (id: string) => void; onBrowse: () => void;
+export function StyleStrip({ styles, value, onChange, onBrowse }: {
+  styles: StudioStyle[]; value: string; onChange: (id: string) => void; onBrowse: () => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState("");
@@ -83,9 +83,9 @@ export function StyleStrip({ styles, value, live, onChange, onBrowse }: {
   }, [go, index]);
 
   return (
-    <section className="home-look" aria-label="Choose a look">
+    <section className="home-look" aria-label="Choose a style">
       <div className="home-look-head">
-        <h2 className="section-title">Choose a look</h2>
+        <h2 className="section-title">Choose a style</h2>
         {selected && <span className="muted">{selected.name}: {selected.tagline}</span>}
         <div className="home-look-nav">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBrowse}>All styles</button>
@@ -100,7 +100,7 @@ export function StyleStrip({ styles, value, live, onChange, onBrowse }: {
             <button key={s.id} type="button" className={`style-card ${i === index ? "on" : ""}`} aria-pressed={i === index} onClick={() => go(i)}
               onMouseEnter={() => setHover(s.id)} onMouseLeave={() => setHover("")}>
               <div className="style-preview" style={{ background: s.bg }}>
-                {s.example && !live ? <ExampleClip style={s} playing={playing} /> : <LivePreview style={s} playing={playing} />}
+                {s.example ? <ExampleClip style={s} playing={playing} /> : <LivePreview style={s} playing={playing} />}
               </div>
               <span>{s.name}</span>
             </button>
