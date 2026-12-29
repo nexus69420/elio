@@ -60,6 +60,24 @@ def render_edit_job(self, reel_id: str, quality: str = "prototype") -> dict:
     return {"id": reel.id, "status": reel.status.value}
 
 
+@celery_app.task(name="studio.lab_learn", bind=True)
+def lab_learn_job(self, lab_id: str, video: str) -> dict:
+    from pathlib import Path
+
+    from orchestrator.studio.lab import learn
+
+    lab = asyncio.run(learn(lab_id, Path(video)))
+    return {"id": lab.id, "status": lab.status}
+
+
+@celery_app.task(name="studio.lab_try", bind=True)
+def lab_try_job(self, lab_id: str, footage: str = "sample", auto_revise: bool = True) -> dict:
+    from orchestrator.studio.lab import try_style
+
+    lab = asyncio.run(try_style(lab_id, footage, auto_revise=auto_revise))
+    return {"id": lab.id, "status": lab.status}
+
+
 @celery_app.task(name="studio.publish_post")
 def publish_post_job(reel_id: str, post_id: str) -> str:
     from orchestrator.studio.publishing import publish_post

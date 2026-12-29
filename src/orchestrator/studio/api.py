@@ -16,7 +16,7 @@ from orchestrator.studio.crew import CrewUpdate, studio_crew
 from orchestrator.studio import store as store_mod
 from orchestrator.studio.schemas import (ACTIVE_STATUSES, VIDEO_MODES, Asset, Edit, PublishRequest, Reel,
                                          ReelCreate, ReelRevise, ReelStatus)
-from orchestrator.studio.styles import STYLES, list_styles
+from orchestrator.studio.styles import STYLES, is_style, list_styles
 
 router = APIRouter(prefix="/v1/studio", dependencies=[Depends(require_actor)])
 
@@ -47,7 +47,7 @@ async def studio_styles() -> list[dict]:
 @router.get("/styles/{style_id}/preview", response_class=HTMLResponse)
 async def style_preview(style_id: str) -> HTMLResponse:
     """A looping live preview of a style with sample text (for the Home carousel)."""
-    if style_id not in STYLES:
+    if not is_style(style_id):
         raise HTTPException(404, "Unknown style")
     return HTMLResponse(composition.preview_html(style_id))
 
@@ -130,8 +130,8 @@ async def social_disconnect(platform: str, actor: str = Depends(require_actor)) 
 
 @router.post("/reels", response_model=Reel)
 async def create_reel(body: ReelCreate, actor: str = Depends(require_actor)) -> Reel:
-    if body.style not in STYLES:
-        raise HTTPException(422, f"Unknown style. Choose one of: {', '.join(STYLES)}")
+    if not is_style(body.style):
+        raise HTTPException(422, f"Unknown style. Choose one of: {', '.join(STYLES)} or one of My styles")
     reel = store_mod.reel_store.save(Reel(prompt=body.prompt.strip(), style=body.style))
     audit_log.record(actor=actor, action="studio.reel.create", resource_type="reel", resource_id=reel.id)
     _enqueue(reel)
@@ -140,7 +140,8 @@ async def create_reel(body: ReelCreate, actor: str = Depends(require_actor)) -> 
 
 @router.get("/reels", response_model=list[Reel])
 async def list_reels(limit: int = 50) -> list[Reel]:
-    return store_mod.reel_store.list_recent(limit=max(1, min(limit, 200)))
+    limit = max(1, min(limit, 200))
+    return [r for r in store_mod.reel_store.list_recent(limit=limit + 40) if not r.lab][:limit]
 
 
 @router.get("/reels/{reel_id}", response_model=Reel)
@@ -309,7 +310,7 @@ async def create_project(
 
     if mode not in VIDEO_MODES:
         raise HTTPException(422, f"mode must be one of {', '.join(VIDEO_MODES)}")
-    if style not in STYLES:
+    if not is_style(style):
         raise HTTPException(422, "Unknown style")
     if mode == "faceless":
         if len(prompt.strip()) < 3:
@@ -380,7 +381,7 @@ class EditBody(BaseModel):
 async def save_edit(reel_id: str, body: EditBody) -> Reel:
     reel = _editable(reel_id)
     if body.style:
-        if body.style not in STYLES:
+        if not is_style(body.style):
             raise HTTPException(422, "Unknown style")
         reel.style = body.style
     if len(body.edit.words) != len(reel.edit.words):
@@ -544,9 +545,158 @@ async def studio_layouts() -> dict:
     }
 
 
+# ---------------------------------------------------------------- Style Lab (learn a style from a reel)
+
+class LabRecipeBody(BaseModel):
+    recipe: str = Field(min_length=10, max_length=20000)
+
+
+class LabTryBody(BaseModel):
+    footage: str = "sample"  # "sample" or the id of one of your edited videos
+    auto_revise: bool = True
+
+
+class LabSaveBody(BaseModel):
+    name: str = Field(default="", max_length=60)
+
+
+def _lab(lab_id: str):
+    from orchestrator.studio.lab import lab_store
+
+    lab = lab_store.get(lab_id)
+    if lab is None:
+        raise HTTPException(404, "Style not found")
+    return lab
+
+
+@router.get("/lab")
+async def lab_list() -> list[dict]:
+    from orchestrator.studio.lab import lab_store, public
+
+    return [public(x) for x in lab_store.list_recent()]
+
+
+@router.get("/lab/footage")
+async def lab_footage() -> list[dict]:
+    from orchestrator.studio.lab import footage_choices
+
+    return await run_in_threadpool(footage_choices)
+
+
+@router.post("/lab")
+async def lab_create(file: UploadFile = File(...), rights: bool = Form(False), name: str = Form(""),
+                     actor: str = Depends(require_actor)) -> dict:
+    """Upload a reference reel. It is scanned, then deleted; only measurements and a contact sheet stay."""
+    from orchestrator.studio import media
+    from orchestrator.studio.lab import LabStyle, lab_dir, lab_store, public
+
+    if not rights:
+        raise HTTPException(422, "Confirm you made this reel or have the right to use it.")
+    if media.kind_for(file.filename or "") != "video":
+        raise HTTPException(422, "Upload a video reel.")
+    lab = LabStyle(rights=True, name=name.strip()[:60] or "My style", stage_detail="Uploading")
+    folder = lab_dir(lab.id)
+    try:
+        raw = await run_in_threadpool(_save_upload, file, folder / "reference")
+    except media.MediaError as exc:
+        raise HTTPException(422, str(exc)) from None
+    lab = lab_store.save(lab)
+    audit_log.record(actor=actor, action="studio.lab.create", resource_type="lab", resource_id=lab.id)
+    from orchestrator.worker import lab_learn_job
+
+    lab_learn_job.delay(lab.id, str(raw))
+    return public(lab)
+
+
+@router.get("/lab/{lab_id}")
+async def lab_get(lab_id: str) -> dict:
+    from orchestrator.studio.lab import public
+
+    return public(_lab(lab_id))
+
+
+@router.put("/lab/{lab_id}/recipe")
+async def lab_recipe(lab_id: str, body: LabRecipeBody) -> dict:
+    from orchestrator.studio.lab import public, set_recipe
+    from orchestrator.studio.recipes import RecipeError
+
+    lab = _lab(lab_id)
+    if lab.status in ("scanning", "reading", "trying"):
+        raise HTTPException(409, "Wait until the Lab finishes this step")
+    try:
+        lab = set_recipe(lab, body.recipe)
+    except (RecipeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)[:1500]) from None
+    return public(lab)
+
+
+@router.post("/lab/{lab_id}/try")
+async def lab_try(lab_id: str, body: LabTryBody, actor: str = Depends(require_actor)) -> dict:
+    from orchestrator.studio import render
+    from orchestrator.studio.lab import lab_store, public
+
+    lab = _lab(lab_id)
+    if lab.status in ("scanning", "reading", "trying") or not lab.recipe:
+        raise HTTPException(409, "The draft isn't ready to try yet")
+    doc = render.doctor()
+    if not doc["render_ready"]:
+        raise HTTPException(409, "This machine can't render yet; see Settings > Studio checks")
+    lab.status, lab.stage_detail, lab.error = "trying", "Queued", ""
+    lab = lab_store.save(lab)
+    audit_log.record(actor=actor, action="studio.lab.try", resource_type="lab", resource_id=lab.id,
+                     detail={"footage": body.footage})
+    from orchestrator.worker import lab_try_job
+
+    lab_try_job.delay(lab.id, body.footage, body.auto_revise)
+    return public(lab)
+
+
+@router.post("/lab/{lab_id}/save")
+async def lab_save(lab_id: str, body: LabSaveBody, actor: str = Depends(require_actor)) -> dict:
+    from orchestrator.studio.lab import public, save_style
+    from orchestrator.studio.recipes import RecipeError
+
+    lab = _lab(lab_id)
+    if lab.status in ("scanning", "reading", "trying"):
+        raise HTTPException(409, "Wait until the Lab finishes this step")
+    try:
+        lab = save_style(lab, body.name)
+    except (RecipeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)[:1500]) from None
+    audit_log.record(actor=actor, action="studio.lab.save", resource_type="lab", resource_id=lab.id)
+    return public(lab)
+
+
+@router.delete("/lab/{lab_id}")
+async def lab_delete(lab_id: str, actor: str = Depends(require_actor)) -> dict:
+    from orchestrator.studio.lab import lab_store
+
+    lab = _lab(lab_id)
+    if lab.status in ("scanning", "reading", "trying"):
+        raise HTTPException(409, "Wait until the Lab finishes this step")
+    lab_store.delete(lab.id)
+    audit_log.record(actor=actor, action="studio.lab.delete", resource_type="lab", resource_id=lab.id)
+    return {"deleted": lab.id}
+
+
 # Signed, unauthenticated: iframes and <video> elements cannot send the API key header. Each video has its
 # own random token, so a URL only opens that one project's files.
 media_router = APIRouter(prefix="/studio-media")
+
+
+@media_router.get("/lab/{lab_id}/{token}/{path:path}")
+async def lab_media(lab_id: str, token: str, path: str):
+    """The contact sheet and its frames (signed like the reel media URLs)."""
+    from orchestrator.studio.lab import lab_dir, lab_store
+
+    lab = lab_store.get(lab_id)
+    if lab is None or not token or token != lab.media_token:
+        raise HTTPException(404, "Not found")
+    root = lab_dir(lab.id, create=False)
+    target = (root / path).resolve()
+    if root not in target.parents or not target.is_file() or target.suffix.lower() not in (".jpg", ".png"):
+        raise HTTPException(404, "Not found")
+    return FileResponse(target, headers={"Cache-Control": "private, max-age=3600"})
 
 
 @media_router.get("/{reel_id}/{token}/{path:path}")
@@ -585,3 +735,4 @@ async def studio_media(reel_id: str, token: str, path: str):
     if target.suffix.lower() in (".html", ".json", ".md"):
         raise HTTPException(404, "Not found")
     return FileResponse(target)
+

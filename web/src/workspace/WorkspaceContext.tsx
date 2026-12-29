@@ -28,7 +28,7 @@ import {
 } from "../api";
 import { Intensity, resolveTaskOptions } from "../lib/intensity";
 
-export type Page = "home" | "chat" | "editor" | "studio" | "tasks" | "connections" | "agents" | "settings";
+export type Page = "home" | "chat" | "editor" | "studio" | "lab" | "tasks" | "connections" | "agents" | "settings";
 
 const RUNNING = ["queued", "planning", "executing", "reviewing", "synthesizing"] as const;
 

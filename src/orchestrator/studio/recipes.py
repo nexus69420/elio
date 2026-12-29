@@ -120,6 +120,10 @@ class Pace(_Strict):
     longest_shot: float = 8.0                  # no framing held longer than this
     longest_still: float = 3.5                 # without a speaker: the picture never freezes longer than this
     max_pause: float = Field(0.35, ge=0.1, le=3.0)  # longest silence the Cutter keeps
+    # How the planner splits speech into lines (one line = one shot). The defaults suit 2-4 s shots; fast
+    # styles (Style Lab measures them) cut sooner: fewer words per line and a shorter minimum.
+    line_words: int = Field(12, ge=2, le=16)       # a line ends after this many words at the latest
+    min_line: float = Field(1.8, ge=0.5, le=4.0)   # a line shorter than this folds into its neighbour
 
     @model_validator(mode="after")
     def _check(self) -> "Pace":
@@ -292,12 +296,30 @@ def load_all() -> dict[str, Recipe]:
     return recipes
 
 
+MY_PREFIX = "my-"  # styles learned in Style Lab ("My styles"); catalogue ids never start with it
+
+
+def user_recipe(style_id: str) -> Optional[Recipe]:
+    """A style the creator learned in Style Lab (a draft being tried, or a saved one)."""
+    if not style_id.startswith(MY_PREFIX):
+        return None
+    from orchestrator.studio.lab import lab_store
+
+    lab = lab_store.by_style(style_id)
+    if lab is None or not lab.recipe:
+        return None
+    try:
+        return parse(lab.recipe, style_id)
+    except RecipeError:
+        return None
+
+
 def get_recipe(style_id: str) -> Optional[Recipe]:
     """The recipe for a style id (falls back to the default style's recipe)."""
     from orchestrator.studio.styles import DEFAULT_STYLE
 
     recipes = load_all()
-    return recipes.get(style_id) or recipes.get(DEFAULT_STYLE)
+    return recipes.get(style_id) or user_recipe(style_id) or recipes.get(DEFAULT_STYLE)
 
 
 # ---------------------------------------------------------------- reviewer: does the render keep the pace?

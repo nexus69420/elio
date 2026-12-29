@@ -206,6 +206,7 @@ class Reel(BaseModel):
     quality: str = ""  # last render: prototype | final
     post_kit: dict[str, Any] = Field(default_factory=dict)  # {"title", "caption", "hashtags", "covers"}
     media_token: str = Field(default_factory=lambda: uuid.uuid4().hex)  # signs the live-preview media URLs
+    lab: str = ""  # a Style Lab test render (hidden from the video lists)
     created_at: str = Field(default_factory=utc_now)
     updated_at: str = Field(default_factory=utc_now)
 

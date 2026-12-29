@@ -169,8 +169,25 @@ STYLES: dict[str, dict[str, Any]] = {
 DEFAULT_STYLE = "kinetic"
 
 
+def is_style(style_id: str) -> bool:
+    """A built-in style, or one learned in Style Lab (drafts included, so they can be tried)."""
+    if style_id in STYLES:
+        return True
+    from orchestrator.studio.recipes import user_recipe
+
+    return user_recipe(style_id) is not None
+
+
 def get_style(style_id: str) -> dict[str, Any]:
-    return {"id": style_id if style_id in STYLES else DEFAULT_STYLE, **STYLES.get(style_id, STYLES[DEFAULT_STYLE])}
+    """The skin a style draws with. A Style Lab style borrows the built-in skin its recipe names."""
+    if style_id in STYLES:
+        return {"id": style_id, **STYLES[style_id]}
+    from orchestrator.studio.recipes import user_recipe
+
+    recipe = user_recipe(style_id)
+    if recipe is not None:
+        return {"id": style_id, **STYLES[recipe.skin], "name": recipe.name}
+    return {"id": DEFAULT_STYLE, **STYLES[DEFAULT_STYLE]}
 
 
 def list_styles() -> list[dict[str, Any]]:
@@ -186,4 +203,24 @@ def list_styles() -> list[dict[str, Any]]:
         if key in recipes:
             item["recipe"] = recipes[key].public()
         out.append(item)
+    return my_styles() + out
+
+
+def my_styles() -> list[dict[str, Any]]:
+    """Styles saved from Style Lab, newest first, shaped like the built-in ones (plus "mine")."""
+    from orchestrator.studio.lab import lab_store
+    from orchestrator.studio.recipes import RecipeError, parse
+
+    out = []
+    for lab in lab_store.saved():
+        try:
+            recipe = parse(lab.recipe, lab.style_id)
+        except RecipeError:
+            continue
+        skin = STYLES[recipe.skin]
+        out.append({"id": lab.style_id, "name": recipe.name, "tagline": "My style",
+                    "description": recipe.rule, "sample_prompt": skin.get("sample_prompt", ""),
+                    "accent": skin["colors"]["accent"], "bg": skin["colors"]["bg1"],
+                    "voice": (skin.get("voice") or {}).get("say", ""), "recipe": recipe.public(), "mine": True,
+                    "skin": recipe.skin, "lab_id": lab.id})
     return out

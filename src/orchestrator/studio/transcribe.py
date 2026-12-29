@@ -57,6 +57,11 @@ def transcribe(path: Path, language: str = "", *, timeout: float = 1800) -> tupl
     return [Word(**w) for w in data["words"]], data.get("language", language)
 
 
+def _number_tail(prev: str, text: str) -> bool:
+    """Whisper sometimes splits a number at its thousands separator or decimal point."""
+    return bool(prev) and prev[-1].isdigit() and len(text) > 1 and text[0] in ",." and text[1].isdigit()
+
+
 def transcribe_here(path: Path, language: str = "") -> tuple[list[Word], str]:
     """In-process transcription (used by the subprocess entry point below)."""
     audio = extract_audio_f32(path)
@@ -73,6 +78,9 @@ def transcribe_here(path: Path, language: str = "") -> tuple[list[Word], str]:
             if not text:
                 continue
             start, end = float(w.start), float(max(w.end, w.start + 0.04))
+            if words and _number_tail(words[-1].text, text):  # "2" ",000" -> "2,000"
+                words[-1] = Word(text=words[-1].text + text, start=words[-1].start, end=round(end, 3))
+                continue
             if words and start < words[-1].end:  # whisper occasionally overlaps neighbours
                 start = words[-1].end
                 end = max(end, start + 0.04)

@@ -109,14 +109,15 @@ def build_timeline(edit: Edit, source_duration: float) -> Timeline:
 
 # ------------------------------------------------------------------ lines (storyboard)
 
-def split_lines(words: list[Word], max_words: int = 12, min_words: int = 3) -> list[tuple[int, int]]:
+def split_lines(words: list[Word], max_words: int = 12, min_words: int = 3,
+                min_secs: float = 1.8) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     start = 0
     for i, w in enumerate(words):
         n = i - start + 1
         pause = i + 1 < len(words) and words[i + 1].start - w.end > 0.6
         sentence = w.text.endswith(SENTENCE_END)
-        comma = w.text.endswith((",", ";", ":")) and n >= 7
+        comma = w.text.endswith((",", ";", ":")) and n >= min(7, max_words)
         if ((sentence or pause or comma) and n >= min_words) or n >= max_words:
             spans.append((start, i))
             start = i + 1
@@ -125,14 +126,15 @@ def split_lines(words: list[Word], max_words: int = 12, min_words: int = 3) -> l
             spans[-1] = (spans[-1][0], len(words) - 1)
         else:
             spans.append((start, len(words) - 1))
-    # a line needs time to read its card: fold lines under ~1.8 s into a neighbour
+    # a line needs time to read its card: a line under ~1.8 s (the style's minimum) takes in what follows.
+    # Only a line that is still short grows, so a run of short sentences becomes several lines, not one.
     merged: list[tuple[int, int]] = []
     for a, b in spans:
-        if merged and words[b].end - words[a].start < 1.8:
+        if merged and words[merged[-1][1]].end - words[merged[-1][0]].start < min_secs:
             merged[-1] = (merged[-1][0], b)
         else:
             merged.append((a, b))
-    if len(merged) > 1 and words[merged[-1][1]].end - words[merged[-1][0]].start < 2.2:
+    if len(merged) > 1 and words[merged[-1][1]].end - words[merged[-1][0]].start < min_secs + 0.4:
         last = merged.pop()
         merged[-1] = (merged[-1][0], last[1])
     return merged
@@ -210,7 +212,9 @@ def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None) ->
     It follows the style recipe: its shot order, B-roll rhythm and camera moves, then its block moves
     (frame blocks take over the lines their trigger picks, hit blocks land on the words theirs picks).
     """
-    spans = split_lines(words)
+    pace = recipe.pace if recipe is not None else None
+    spans = split_lines(words, max_words=pace.line_words, min_words=min(3, pace.line_words),
+                        min_secs=pace.min_line) if pace is not None else split_lines(words)
     has_face = mode == "talking_head"
     shots = recipe.shots if recipe is not None else None
     cameras = shots.cameras if shots is not None else ["push", "punch", "hold"]

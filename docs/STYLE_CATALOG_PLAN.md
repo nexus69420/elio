@@ -1,6 +1,6 @@
 # Elio style catalogue: real editing styles, not AI slop
 
-Status: C1 built 2026-12-28 (recipes in `src/orchestrator/studio/catalog/`); C2 built 2026-12-28 (blocks in `src/orchestrator/studio/blocks/`); C3–C6 proposed. Builds on `docs/EDITOR_PLAN.md` (the editor, its six layouts and the HyperFrames renderer).
+Status: C1 built 2026-12-28 (recipes in `src/orchestrator/studio/catalog/`); C2 built 2026-12-28 (blocks in `src/orchestrator/studio/blocks/`); C3 built 2026-12-28 (Style Lab in `src/orchestrator/studio/lab.py`); C4–C6 proposed. Builds on `docs/EDITOR_PLAN.md` (the editor, its six layouts and the HyperFrames renderer).
 
 ## 1. The problem with "styles" today
 
@@ -105,6 +105,12 @@ The answer to "I have so many saved videos":
 5. **Match**: scan the result and compare it with the reference ("pace 91% match: shots a bit long in the middle"). One automatic revision pass, then you decide.
 6. **Save**: it joins *My styles*, and can be shared to the team catalogue.
 
+As built (C3): the reference video is deleted after its scan and its transcript is used only for the speaking
+rate. Each value in a draft is labelled measured, estimated, seen (by a vision model) or guessed. The match
+weighs editing pace (typical shot, cuts per 10 s) above footage-driven numbers (motion, stillness) and the
+look, and the automatic revision moves the pace numbers at most 1.6x per pass. Try footage is Elio's sample
+(a generated voice and generated colour-field clips) or any of the creator's edited videos.
+
 This also makes the catalogue grow from the creator's own taste rather than a fixed list.
 
 ### 4.4 Quality gates (how we avoid slop)
@@ -130,7 +136,7 @@ This also makes the catalogue grow from the creator's own taste rather than a fi
 | --- | --- | --- |
 | C1 ✅ | Recipe format, loader and validator. The 7 current styles converted. Director reads recipes. Render scan joins the reviewer. | Old styles render the same; reviewer reports pace vs recipe. |
 | C2 ✅ | Blocks library v1: our six layouts plus 10 new blocks: frames (picture wall, chat reveal, bar chart, stack push, quote card, terminal typer) and hits on a word (big word, counter, beat flash, lower third). Recipes call them with `block.<id>` moves; golden HTML and real-frame snapshot tests. The big word has no background cutout yet, and no HyperFrames registry blocks are ported yet (both later). | Blocks render in 9:16 with 0 check errors. |
-| C3 | Style Lab: scan → contact sheet → draft recipe → test render → match score → save. | One of your saved reels becomes a working style whose render scans within its pace range. |
+| C3 ✅ | Style Lab: scan → contact sheet → draft recipe → test render → match score → save. Recipes gained `pace.line_words` and `pace.min_line` so the planner cuts at the measured pace. Tested on 3 of your reels: a hyper promo (1.21 s shots) rendered at 1.17–1.33 s, a story-explainer (2.96 s) at 3.0 s, a talking head (4.0 s) at 4.46 s, all inside their pace range. Not yet: the vision reader is built but untried without a model key; caption placement is an estimate; motion and stillness depend on the footage. | One of your saved reels becomes a working style whose render scans within its pace range. |
 | C4 | First 30 catalogue styles, about 5 per section. Sources: your 14 reels, MIT/Apache repos (re-authored, credited), each with an Elio-made example. | Catalogue page shows 30 playable styles. |
 | C5 | Catalogue UI with sections, filters, add-on stacking and My styles. | Pick a style, make a video, swap the skin to your brand in one click. |
 | C6 | Grow to 80+ styles, including Indian formats (wedding, devotional, micro-drama, Hinglish story, news desk). | |

@@ -56,3 +56,18 @@ class ReelRow(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class LabRow(Base):
+    """A Style Lab style: what was measured from a reference reel, its draft recipe and its test renders."""
+
+    __tablename__ = "studio_lab"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    style_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

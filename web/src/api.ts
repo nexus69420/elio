@@ -237,6 +237,9 @@ export type StudioStyle = {
   bg: string;
   voice: string;
   recipe?: StyleRecipe;
+  mine?: boolean; // learned in Style Lab
+  skin?: string;
+  lab_id?: string;
 };
 
 export type RecipeMove = { when: string; do: string; secs: number; ease: string; note: string };
@@ -256,6 +259,50 @@ export type StyleRecipe = {
   grade: string;
   blocks: string[];
 };
+
+export type LabStatus = "scanning" | "reading" | "drafted" | "trying" | "ready" | "saved" | "failed";
+export type LabEvidence = { field: string; value: any; source: "measured" | "estimated" | "guessed" | "seen"; why: string };
+export type LabMatchPart = { key: string; label: string; unit: string; ref: number; got: number; score: number; group: "pace" | "footage" | "look" };
+export type LabTry = {
+  n: number;
+  reel_id: string;
+  media_token: string;
+  video: string;
+  footage: string;
+  scan: Record<string, any>;
+  match: { score: number; pace_score: number; parts: LabMatchPart[]; notes: string[]; within_pace: boolean; pace: [number, number]; shot: number };
+  revision: string[];
+  at: string;
+};
+export type LabRecipe = StyleRecipe & {
+  name: string;
+  skin: string;
+  shots: { opener: string; cycle: string[]; no_face_opener: string; no_face_cycle: string[]; broll_every: number; cameras: string[]; hits_every: number };
+  pace_full: { shot: [number, number]; longest_shot: number; longest_still: number; max_pause: number; line_words: number; min_line: number };
+  sound: Record<string, any>;
+};
+export type LabStyle = {
+  id: string;
+  style_id: string;
+  name: string;
+  status: LabStatus;
+  stage_detail: string;
+  error: string;
+  reference: { seconds?: number; speech?: { has_voice: boolean; words_per_sec?: number; speech_share?: number } };
+  scan: { seconds?: number; cuts?: number[]; cuts_per_10s?: number; typical_shot?: number; longest_shot?: number; still_share?: number; longest_still?: number; motion?: number };
+  look: { brightness?: number; saturation?: number; warmth?: number; palette?: string[]; accent?: string; caption_band?: string; caption_y?: number; text_share?: number };
+  moments: { t: number; kind: string; frame: string }[];
+  sheet: string;
+  recipe: string;
+  reader: string;
+  evidence: LabEvidence[];
+  tries: LabTry[];
+  media_token: string;
+  created_at: string;
+  updated_at: string;
+  info: LabRecipe | null; // the recipe, parsed (null while there is no valid draft)
+};
+export type LabFootage = { id: string; title: string; mode: string; seconds?: number };
 
 export type CrewAgent = {
   id: string;
