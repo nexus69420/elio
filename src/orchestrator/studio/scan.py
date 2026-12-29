@@ -74,9 +74,13 @@ def fingerprint(gray: np.ndarray, fps: float = FPS) -> Scan:
     bounds = [0] + cut_frames + [n]
     shots = [(b - a) / fps for a, b in zip(bounds, bounds[1:]) if b > a]
     still = diff < STILL
+    # frozen = nothing has built up since the picture settled: a slow push is under STILL from one frame to
+    # the next, but adds up, so it restarts the count
     run = best = 0
-    for s in still:
+    for i, s in enumerate(still):
         run = run + 1 if s else 0
+        if run > 1 and np.abs(gray[i + 1] - gray[i + 1 - run]).mean() >= STILL:
+            run = 0
         best = max(best, run)
     moving = diff[~is_cut]
     return Scan(

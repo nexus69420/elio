@@ -15,7 +15,7 @@ class BigWord(Block):
     needs = "one strong word"
     length = 0.9
     css = """
-      .bigword { inset: auto; left: 100px; top: 380px; width: 780px; height: 460px; display: flex;
+      .bigword { inset: auto; left: 100px; top: 230px; width: 780px; height: 330px; display: flex;
                  align-items: center; justify-content: center; }
       .bigword span { font-family: var(--font-display); font-weight: 900; line-height: 0.9; text-transform: uppercase;
                       letter-spacing: -0.03em; color: var(--accent); text-align: center;

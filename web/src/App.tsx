@@ -1,4 +1,4 @@
-import { FlaskConical, Scissors,
+import { FlaskConical, LayoutGrid, Scissors,
   Bot,
   Clapperboard,
   ChevronDown,
@@ -24,6 +24,7 @@ import { EditorPage } from "./pages/EditorPage";
 import { ConnectionsPage } from "./pages/ConnectionsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { StudioPage } from "./pages/StudioPage";
+import { StylesPage } from "./pages/StylesPage";
 import { StyleLabPage } from "./pages/StyleLabPage";
 import { TasksPage } from "./pages/TasksPage";
 import { useWorkspace, WorkspaceProvider } from "./workspace/WorkspaceContext";
@@ -207,6 +208,17 @@ function Sidebar({
             <Clapperboard size={ICON} strokeWidth={1.75} />
           </span>
           <span className="sb-label">Studio</span>
+        </button>
+        <button
+          type="button"
+          className={`sb-nav ${page === "styles" ? "on" : ""}`}
+          title="Styles"
+          onClick={() => setPage("styles")}
+        >
+          <span className="sb-ico-slot">
+            <LayoutGrid size={ICON} strokeWidth={1.75} />
+          </span>
+          <span className="sb-label">Styles</span>
         </button>
         <button
           type="button"
@@ -417,6 +429,7 @@ function Shell() {
         {page === "home" && <HomePage />}
         {page === "editor" && <EditorPage />}
         {page === "studio" && <StudioPage />}
+        {page === "styles" && <StylesPage />}
         {page === "lab" && <StyleLabPage />}
         {page === "tasks" && <TasksPage />}
         {page === "connections" && <ConnectionsPage />}

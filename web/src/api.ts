@@ -240,6 +240,7 @@ export type StudioStyle = {
   mine?: boolean; // learned in Style Lab
   skin?: string;
   lab_id?: string;
+  example?: { video: string; poster: string; seconds: number; typical_shot: number }; // rendered by Elio
 };
 
 export type RecipeMove = { when: string; do: string; secs: number; ease: string; note: string };

@@ -15,6 +15,12 @@ MIN_NODE = (22, 19)
 CHROME_MAC = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 
+def _pinned_browser() -> str:
+    """The headless browser HyperFrames downloaded for itself, newest first; "" before its first download."""
+    shells = Path.home().glob(".cache/hyperframes/chrome/chrome-headless-shell/*/*/chrome-headless-shell")
+    return str(max(shells, key=lambda p: [int(n) for n in re.findall(r"\d+", p.parts[-3])], default=""))
+
+
 class RenderError(RuntimeError):
     pass
 
@@ -26,7 +32,8 @@ def hyperframes_argv() -> list[str]:
 def render_env() -> dict[str, str]:
     s = config.settings
     env = dict(os.environ)
-    browser = s.hyperframes_browser_path or (CHROME_MAC if Path(CHROME_MAC).exists() else "")
+    # Installed Google Chrome leaves the bottom 88px of some reels black, so it is only used until the pinned one exists.
+    browser = s.hyperframes_browser_path or _pinned_browser() or (CHROME_MAC if Path(CHROME_MAC).exists() else "")
     if browser:
         env["HYPERFRAMES_BROWSER_PATH"] = browser
     if s.hyperframes_ffmpeg_path:
@@ -72,7 +79,8 @@ def doctor() -> dict[str, Any]:
         "ffprobe": {"ok": bool(ffprobe), "detail": ffprobe or "not found",
                     "fix": "Ships with FFmpeg; or set HYPERFRAMES_FFPROBE_PATH."},
         "browser": {"ok": True, "detail": browser or "HyperFrames will download Chrome on first render",
-                    "fix": ""},
+                    "fix": "Google Chrome can leave a black strip under some reels. Run `npx hyperframes@0.10.57 browser "
+                           "ensure` to get the browser HyperFrames is tested with." if browser == CHROME_MAC else ""},
     }
     try:
         voice = resolve_provider()

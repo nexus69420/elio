@@ -1,0 +1,35 @@
+id: app-tour
+name: App tour
+section: promo
+modes: [talking_head, voiceover, broll, faceless]
+footage: Screenshots or recordings of your app
+fits: [apps, SaaS, websites, side projects]
+rule: "One screen, one benefit, then move on."
+shots:
+  opener: popin
+  cycle: [pip, broll, face]
+  no_face_opener: wall
+  no_face_cycle: [broll, explainer, broll]
+  broll_every: 0
+  cameras: [hold, push]
+  hits_every: 4
+moves:
+  - {when: first_line, do: card.pop, secs: 0.35, ease: back.out, note: "say what it is before showing it"}
+  - {when: line_start, do: layout.pip, secs: 0.35, ease: power3.inOut, note: "a screen for each promise"}
+  - {when: last_line, do: card.pop, secs: 0.35, ease: back.out, note: "where to get it"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [1.6, 3.4], longest_shot: 6, longest_still: 3.0, max_pause: 0.3, line_words: 11, min_line: 1.3}
+captions: {preset: bold, words: 3}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.16}
+grade: clean
+never:
+  - a mock-up of a feature that does not exist
+checks:
+  - each screen is up for at least a second and a half
+skin: app-tour
+example:
+  script: "Here is a whole app in 3 screens. Home is where you drop your idea. The editor is where you change a word. The video follows what you changed. The last one shows what people watched. That is all of it, so go and try."
+  speaker: true
+  look: 2
+  scenes: [phone, editor, dashboard]
+  voice: Samantha

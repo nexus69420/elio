@@ -1,0 +1,35 @@
+id: data-desk
+name: Data desk
+section: faceless
+modes: [voiceover, broll, faceless, talking_head]
+footage: A script with real numbers in it
+fits: [finance, sport, research, money habits]
+rule: "If it is a number, show it growing; if it is not, keep it short."
+shots:
+  opener: split
+  cycle: [split, face, bars, popin]
+  no_face_opener: explainer
+  no_face_cycle: [bars, explainer, broll]
+  broll_every: 0
+  cameras: [hold, push]
+  hits_every: 1
+moves:
+  - {when: number, do: block.bars, secs: 0.6, ease: power3.out, note: "two figures in a line become bars"}
+  - {when: "word:number", do: block.counter, secs: 1.1, ease: power2.out, note: "a single figure counts up as it is said"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [2.0, 4.0], longest_shot: 7, longest_still: 3.0, max_pause: 0.35, line_words: 12, min_line: 1.4}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.12}
+grade: clean
+never:
+  - a number nobody said
+  - a chart without its figures written on it
+checks:
+  - every bar matches the spoken figure
+skin: data-desk
+example:
+  script: "Where do your 24 hours really go? Sleep takes 8 hours and work takes 8 more. That leaves 8 hours for everything else. Scrolling takes 3, and you are left with 5. What would you do with the rest?"
+  speaker: false
+  look: 0
+  scenes: [clock, phone]
+  voice: Samantha

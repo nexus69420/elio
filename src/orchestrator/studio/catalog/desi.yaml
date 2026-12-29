@@ -29,3 +29,9 @@ never:
 checks:
   - the emotional line is held on the face, not covered by a card
 skin: desi
+example:
+  script: "Ek chhoti si aadat ne sab badal diya. Roz subah sirf 20 minute, phone ke bina. Pehla hafta sach mein mushkil tha. Phir teen cheezein badli: neend, focus aur confidence. Aaj wahi aadat meri pehchaan hai."
+  speaker: false
+  look: 0
+  scenes: [lamps, chai, books]
+  voice: Rishi

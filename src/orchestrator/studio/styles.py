@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from orchestrator.studio.skins import CATALOGUE_SKINS
+
 STYLES: dict[str, dict[str, Any]] = {
     "kinetic": {
         "name": "Kinetic type",
@@ -59,6 +61,9 @@ STYLES: dict[str, dict[str, Any]] = {
         "caption": {"bg": "#1b1b1b", "ink": "#ffffff", "active": "#ffd23f"},
         "decor": "blocks",
         "motion": "bounce",
+        "css": """.explainer .headline, .split .headline, .explainer .stat, .split .stat, .q-text, .bars-title {
+            color: #ffffff; -webkit-text-stroke: 10px #1b1b1b; paint-order: stroke fill; }
+          .hl { color: var(--accent); } .card, .stk-card { box-shadow: 0 12px 0 #1b1b1b; }""",
         "extra_css": """
           .headline, .stat { color: #ffffff; -webkit-text-stroke: 10px #1b1b1b; paint-order: stroke fill;
                              text-shadow: 0 10px 0 #1b1b1b; }
@@ -154,6 +159,9 @@ STYLES: dict[str, dict[str, Any]] = {
         "caption": {"bg": "#1e2a5a", "ink": "#fffdf6", "active": "#ffe14d"},
         "decor": "paper",
         "motion": "pop",
+        "css": """.explainer .hl, .split .hl { color: var(--ink);
+            background: linear-gradient(transparent 45%, var(--accent) 45%, var(--accent) 90%, transparent 90%); }
+          .kicker, .stat { color: #c23a32; }""",
         "extra_css": """
           .headline { font-weight: 700; letter-spacing: 0; }
           .hl { color: var(--ink); background: linear-gradient(transparent 45%, var(--accent) 45%, var(--accent) 90%, transparent 90%); }
@@ -165,6 +173,8 @@ STYLES: dict[str, dict[str, Any]] = {
         """,
     },
 }
+
+STYLES.update(CATALOGUE_SKINS)
 
 DEFAULT_STYLE = "kinetic"
 
@@ -192,6 +202,7 @@ def get_style(style_id: str) -> dict[str, Any]:
 
 def list_styles() -> list[dict[str, Any]]:
     """Each style with its skin summary and its editing recipe (section, rule, pace, moves)."""
+    from orchestrator.studio import examples
     from orchestrator.studio.recipes import load_all
 
     recipes = load_all()
@@ -202,6 +213,9 @@ def list_styles() -> list[dict[str, Any]]:
                 "bg": v["colors"]["bg1"], "voice": (v.get("voice") or {}).get("say", "")}
         if key in recipes:
             item["recipe"] = recipes[key].public()
+        example = examples.info(key)
+        if example:
+            item["example"] = example
         out.append(item)
     return my_styles() + out
 

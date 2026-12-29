@@ -56,6 +56,28 @@ def resolve_layout(layout: str, ctx: Ctx) -> str:
     return "face" if ctx.has_face else "explainer"
 
 
+# The part of each card frame that slowly pushes in while its line is spoken.
+DRIFT = {"explainer": ".ex-inner", "split": ".split-inner", "quote": ".q-inner", "typer": ".term", "chat": ".chat-win",
+         "stack": ".stk", "bars": ".bars-in"}
+
+# Every full-screen card surface a skin's own background is painted on.
+PANELS = (".ov.explainer, .ov.wall, .ov.chat, .ov.bars, .ov.stack-push, .ov.quote, .ov.typer, "
+          ".ov.pip:not(.has-media), .panel-top")
+
+
+MARKER = "color-mix(in srgb, var(--accent) 38%, transparent)"  # see-through, so it never reads as a strikethrough
+
+
+def skin_css(style: dict) -> str:
+    """A catalogue skin's background and touches; "" for the original packs, whose pages stay as they were."""
+    if not style.get("panel"):
+        return f'\n      {style["css"]}' if style.get("css") else ""
+    root = f'\n      #root {{ background: {style["panel"]}; }}'
+    return (f'\n      {PANELS} {{ background: {style["panel"]}; }}{root}\n'
+            f'      .grid-lite {{ display: none; }} .glow {{ opacity: 0.18; }}\n'
+            f'      .q-hl {{ background-image: linear-gradient({MARKER}, {MARKER}); }}\n      {style.get("css", "")}')
+
+
 def _asset(reel: Reel, asset_id: str) -> Optional[Asset]:
     return next((a for a in reel.assets if a.id == asset_id), None)
 
@@ -120,6 +142,7 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
         tweens.append(f'tl.set("#cam", {_js({**CAM_FULL, "transformOrigin": "0px 0px"})}, 0);')
 
     prev_layout = ""
+    seams: list[tuple[float, float]] = []  # split-screen lines: captions sit on the seam, off the face
     used: list[str] = []  # block ids on the page (their CSS goes in)
     for n, (line, span) in enumerate(zip(edit.lines, tl.line_spans)):
         if span is None:
@@ -138,6 +161,8 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
         if layout not in used:
             used.append(layout)
 
+        if has_face and block.cam == "split":
+            seams.append((ls, le))
         # re-frame the speaker for this line
         if has_face:
             state = {"split": CAM_SPLIT, "pip": CAM_PIP}.get(block.cam, CAM_FULL)
@@ -165,6 +190,11 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
         out = Out(under=under, over=over, tweens=tweens, sfx=sfx)
         if block.usable(ctx):
             block.render(ctx, out)
+
+        if layout in DRIFT and dur > 1.2:  # a card keeps easing in after its entrance, so it never freezes
+            grow = 1 + min(0.08, 0.022 * dur)
+            tweens.append(f'tl.fromTo("#{oid} {DRIFT[layout]}", {{scale: 1}}, {{scale: {grow:.3f}, duration: {dur:.3f}, '
+                          f'ease: "none", immediateRender: false}}, {ls:.3f});')
 
         if card is not None and block.animates_card:
             for cls, code in (
@@ -214,7 +244,8 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
                 if edit.caption in ("bold", "boxed", "karaoke"):
                     tweens.append(f'tl.set("#{wid}", {{color: "{c["accent"] if edit.caption != "boxed" else cap["active"]}"}}, {w_start:.3f});')
                     tweens.append(f'tl.set("#{wid}", {{color: "{"#ffffff" if edit.caption != "boxed" else cap["ink"]}"}}, {w_end:.3f});')
-            captions.append(f'<div id="cap{g}" class="clip cap cap-{edit.caption}" data-start="{g_start:.3f}" '
+            seam = " cap-seam" if any(a <= g_start < b for a, b in seams) else ""
+            captions.append(f'<div id="cap{g}" class="clip cap cap-{edit.caption}{seam}" data-start="{g_start:.3f}" '
                             f'data-duration="{max(g_end - g_start, 0.2):.3f}" data-track-index="5">'
                             f'<div class="cap-box">{" ".join(spans)}</div></div>')
             if edit.caption == "karaoke":
@@ -267,7 +298,7 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
       * {{ margin: 0; padding: 0; box-sizing: border-box; }}
       html, body {{ width: {WIDTH}px; height: {HEIGHT}px; overflow: hidden; background: #000; }}
       #root {{ position: relative; width: 100%; height: 100%; overflow: hidden; font-family: var(--font-body);
-               background: {"#000" if has_face else "radial-gradient(120% 80% at 50% 20%, var(--bg2), var(--bg1))"}; }}
+               background: radial-gradient(120% 80% at 50% 20%, var(--bg2), var(--bg1)); }}
       .clip {{ position: absolute; inset: 0; }}
       #cam {{ position: absolute; left: 0; top: 0; width: {WIDTH}px; height: {HEIGHT}px; overflow: hidden; z-index: 2;
               will-change: transform; }}
@@ -301,14 +332,15 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
                padding: 12px 40px; border-radius: 999px; }}
       .cap {{ inset: auto; left: 120px; width: 660px; top: 1040px; height: 180px; z-index: 6;
               display: flex; align-items: flex-end; justify-content: center; }}
+      .cap-seam {{ top: 820px; }}
       .cap-box {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; text-align: center;
                   font-family: var(--font-display); font-weight: 900; line-height: 1.1; text-transform: {cap_case}; }}
       .cap-bold .cap-box, .cap-karaoke .cap-box {{ font-size: 62px; color: #ffffff;
                   text-shadow: 0 4px 0 rgba(0,0,0,0.85), 0 0 28px rgba(0,0,0,0.65); -webkit-text-stroke: 2px rgba(0,0,0,0.7); }}
       .cap-boxed .cap-box {{ font-size: 50px; padding: 10px 22px; border-radius: 20px; background: var(--cap-bg); color: var(--cap-ink); }}
-      .cap-minimal .cap-box {{ font: 700 44px var(--font-body); color: #ffffff; text-shadow: 0 2px 14px rgba(0,0,0,0.8); }}
+      .cap-minimal .cap-box {{ font: 700 44px var(--font-body); color: #ffffff; text-shadow: 0 0 5px rgba(0,0,0,0.85), 0 2px 16px rgba(0,0,0,0.85); }}
       .cw {{ display: inline-block; }}
-      /* blocks on this page */{block_css}
+      /* blocks on this page */{block_css}{skin_css(style)}
     </style>
   </head>
   <body>

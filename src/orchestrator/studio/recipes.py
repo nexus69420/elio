@@ -162,6 +162,25 @@ class Sound(_Strict):
         return v
 
 
+class Example(_Strict):
+    """What Elio renders to show the style in the catalogue (see examples.py): our own words, drawn footage."""
+    script: str = Field(min_length=40, max_length=420)
+    speaker: bool = False                # True: the drawn presenter talks to camera; False: voice only
+    look: int = Field(0, ge=0, le=3)     # which drawn presenter
+    scenes: list[str] = Field(default_factory=list)  # drawn B-roll, by name (samples.SCENES)
+    voice: str = "Samantha"
+
+    @field_validator("scenes")
+    @classmethod
+    def _scenes(cls, v: list[str]) -> list[str]:
+        from orchestrator.studio.samples import SCENES
+
+        bad = [n for n in v if n not in SCENES]
+        if bad:
+            raise ValueError(f"unknown scene {bad[0]!r}; use some of {', '.join(SCENES)}")
+        return v
+
+
 class Recipe(_Strict):
     id: str
     name: str
@@ -180,6 +199,7 @@ class Recipe(_Strict):
     checks: list[str] = Field(default_factory=list)
     skin: str                            # a style id from styles.py
     credits: str = ""
+    example: Optional[Example] = None    # every catalogue style has one; styles from Style Lab do not
 
     @field_validator("id")
     @classmethod

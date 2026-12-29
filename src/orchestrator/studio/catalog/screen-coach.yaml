@@ -1,0 +1,35 @@
+id: screen-coach
+name: Screen coach
+section: tutorial
+modes: [talking_head, voiceover, broll]
+footage: A screen recording or screenshots, plus you on camera
+fits: [software, productivity, design tools]
+rule: "The screen is the star; you stay in the corner until the point matters."
+shots:
+  opener: popin
+  cycle: [pip, pip, face]
+  no_face_opener: explainer
+  no_face_cycle: [broll, broll, explainer]
+  broll_every: 0
+  cameras: [hold, push]
+  hits_every: 5
+moves:
+  - {when: line_start, do: layout.pip, secs: 0.35, ease: power3.inOut, note: "you slide to the corner and the screen takes over"}
+  - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "the steps, once, in order"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [2.0, 4.5], longest_shot: 9, longest_still: 4.5, max_pause: 0.4, line_words: 12, min_line: 1.5}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: tick, card: pop, punch: tick, music_volume: 0.08}
+grade: clean
+never:
+  - your face over the button you are describing
+  - private data on screen
+checks:
+  - each step says where to look
+skin: screen-coach
+example:
+  script: "Let me show you where your week goes. Open your calendar and scroll back to Monday. Colour every meeting you could have skipped. Now look at how much of it is red. Do three things every Friday: look, colour and delete."
+  speaker: true
+  look: 3
+  scenes: [calendar, dashboard]
+  voice: Karen

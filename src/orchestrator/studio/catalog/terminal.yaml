@@ -19,7 +19,7 @@ moves:
   - {when: layout_change, do: sfx.tick, secs: 0.05, ease: none}
   - {when: list, do: block.typer, secs: 0.05, ease: none, note: "steps print out in the terminal"}
   - {when: number, do: block.bars, secs: 0.6, ease: power3.out, note: "benchmarks as bars"}
-pace: {shot: [2.0, 4.5], longest_shot: 8, longest_still: 3.5, max_pause: 0.35}
+pace: {shot: [2.0, 4.5], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, min_line: 1.5}
 captions: {preset: minimal, words: 3}
 sound: {layout_change: tick, card: tick, punch: tick, music_volume: 0.1}
 grade: cool
@@ -29,3 +29,9 @@ never:
 checks:
   - every command shown is one the speaker actually said
 skin: terminal
+example:
+  script: "Stop renaming files one by one. Open the terminal and list the folder. Write a loop, run it once, and check the result. Then run it on all 200 files. What took an hour now takes a second."
+  speaker: false
+  look: 0
+  scenes: [editor, desk]
+  voice: Daniel

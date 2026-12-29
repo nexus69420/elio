@@ -1,0 +1,34 @@
+id: postcard
+name: Postcard
+section: story
+modes: [voiceover, broll, talking_head]
+footage: Your trip photos and clips with a short voice note
+fits: [travel, weekends, food trails, memories]
+rule: "The place does the talking; words only say when and how it felt."
+shots:
+  opener: face
+  cycle: [broll, wall, broll, face]
+  no_face_opener: broll
+  no_face_cycle: [broll, wall, broll]
+  broll_every: 0
+  cameras: [pull, push]
+  hits_every: 6
+moves:
+  - {when: line_start, do: layout.broll, secs: 0.6, ease: sine.inOut, note: "a new place for every line"}
+  - {when: layout_change, do: layout.wall, secs: 0.45, ease: back.out, note: "a day becomes a page of photos"}
+pace: {shot: [1.8, 4.0], longest_shot: 7, longest_still: 4.0, max_pause: 0.5, line_words: 11, min_line: 1.4}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.25}
+grade: warm
+never:
+  - full-screen text cards
+  - stock photos of places you did not go
+checks:
+  - at least one line has no person in it
+skin: postcard
+example:
+  script: "Day 1, the train climbs into the mountains. Day 2, the road ends at the sea. White boats, warm sand and no signal at all. We watched the sun go down and said nothing. Day 3, nobody wanted to pack."
+  speaker: false
+  look: 0
+  scenes: [train, sea, sunset, mountains]
+  voice: Moira

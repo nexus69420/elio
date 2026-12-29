@@ -29,3 +29,9 @@ never:
 checks:
   - every title fades rather than pops
 skin: documentary
+example:
+  script: "In 1928, a scientist came back from holiday to a messy lab. One of his dishes had grown a patch of mould. Around the mould, the bacteria had disappeared. His name was Alexander Fleming, and he had found penicillin. It began with a dish nobody had washed."
+  speaker: false
+  look: 0
+  scenes: [lab, dish, city]
+  voice: Daniel

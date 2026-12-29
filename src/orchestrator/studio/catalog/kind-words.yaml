@@ -1,0 +1,34 @@
+id: kind-words
+name: Kind words
+section: promo
+modes: [talking_head, voiceover, broll, faceless]
+footage: A real customer's words, used with permission, and a photo of what they bought
+fits: [testimonials, reviews, services, coaching]
+rule: "Give one real quote the whole frame and add nothing to it."
+shots:
+  opener: face
+  cycle: [quote, broll, face]
+  no_face_opener: quote
+  no_face_cycle: [broll, quote]
+  broll_every: 0
+  cameras: [push, pull]
+  hits_every: 8
+moves:
+  - {when: card, do: block.quote, secs: 0.45, ease: power2.inOut, note: "their words, marked where it counts"}
+  - {when: line_start, do: layout.broll, secs: 0.6, ease: sine.inOut, note: "the thing they are talking about"}
+pace: {shot: [2.2, 4.6], longest_shot: 8, longest_still: 4.5, max_pause: 0.6, line_words: 13, min_line: 1.7}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.15}
+grade: warm
+never:
+  - made-up or edited reviews
+  - a name or face without permission
+checks:
+  - the quote matches what they wrote, word for word
+skin: kind-words
+example:
+  script: "This is where your customer talks, not you. Use their words exactly as they wrote them. One honest line is better than ten stars. Show the thing they bought, in their own light. Then stop, and let the quote sit."
+  speaker: false
+  look: 0
+  scenes: [mug, shelf]
+  voice: Karen

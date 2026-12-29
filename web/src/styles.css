@@ -1521,3 +1521,32 @@ code, pre { font-family: var(--mono); }
   .lab-result-body { grid-template-columns: 1fr; }
   .lab-result-body video { max-width: 260px; }
 }
+
+/* Styles catalogue */
+.style-preview video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.catalogue section { margin-top: 28px; }
+.catalogue section h2 { margin: 0 0 2px; font-size: 17px; }
+.cat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 18px 14px; margin-top: 12px; }
+.cat-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.cat-card strong { margin-top: 8px; font-size: 13.5px; }
+.cat-media { position: relative; width: 100%; aspect-ratio: 9 / 16; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+.cat-media video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cat-media .style-poster { height: 100%; }
+.cat-card:hover .cat-media, .cat-card:focus-visible .cat-media { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.cat-card:focus-visible { outline: none; }
+.cat-pace { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 99px; background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 11px; }
+.cat-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.6); }
+.cat-detail { display: flex; gap: 24px; width: min(860px, 100%); max-height: calc(100vh - 48px); overflow: auto; padding: 20px; }
+.cat-player { position: relative; flex: none; width: min(340px, 42vw); aspect-ratio: 9 / 16; align-self: flex-start; border-radius: 14px; overflow: hidden; }
+.cat-player video { width: 100%; height: 100%; object-fit: cover; }
+.cat-mute { position: absolute; right: 10px; top: 10px; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; cursor: pointer; }
+.cat-info { position: relative; flex: 1; min-width: 0; }
+.cat-info h2 { margin: 0 36px 6px 0; }
+.cat-info h4 { margin: 14px 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.cat-info p { margin: 0; line-height: 1.45; }
+.cat-info .muted { margin-top: 16px; }
+.cat-info .btn { margin-top: 14px; }
+.cat-close { position: absolute; right: 0; top: 0; padding: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+@media (max-width: 640px) { .cat-detail { flex-direction: column; } .cat-player { width: 100%; max-width: 260px; align-self: center; } }
+.catalogue .topbar .btn { flex: none; align-self: center; height: auto; white-space: nowrap; }
+.cat-media .style-poster { padding: 0 16px; }

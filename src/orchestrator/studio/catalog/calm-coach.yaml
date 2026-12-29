@@ -1,0 +1,34 @@
+id: calm-coach
+name: Calm coach
+section: talking_head
+modes: [talking_head, voiceover, broll, faceless]
+footage: You talking to camera in soft light
+fits: [wellness, coaching, journaling, slow advice]
+rule: "Stay on the face and let the pauses work; a card only appears to be kept."
+shots:
+  opener: face
+  cycle: [face, quote, face, broll]
+  no_face_opener: quote
+  no_face_cycle: [broll, quote]
+  broll_every: 0
+  cameras: [push, pull]
+  hits_every: 6
+moves:
+  - {when: line_start, do: camera.push, secs: 3.5, ease: sine.inOut, note: "a drift you feel but do not notice"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the last line stays as something to keep"}
+pace: {shot: [2.6, 5.5], longest_shot: 9, longest_still: 5.0, max_pause: 0.7, line_words: 14, min_line: 1.8}
+captions: {preset: boxed, words: 5}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.1}
+grade: warm
+never:
+  - punch-ins, flashes or counters
+  - two cards in a row
+checks:
+  - the pauses are still there after the cut
+skin: calm-coach
+example:
+  script: "You do not need a new plan, you need a smaller one. Pick the one thing you have been avoiding all week. Give it 10 quiet minutes today, and nothing more. You can stop when the time is up. Small and finished is better than big and waiting."
+  speaker: true
+  look: 1
+  scenes: [window, desk]
+  voice: Moira

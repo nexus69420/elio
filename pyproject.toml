@@ -43,9 +43,9 @@ editor = ["faster-whisper>=1.2"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"orchestrator.studio" = ["catalog/*.yaml", "catalog/*.md"]
+"orchestrator.studio" = ["catalog/*.yaml", "catalog/*.md", "catalog/examples/*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]

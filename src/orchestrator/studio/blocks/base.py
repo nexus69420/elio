@@ -19,7 +19,7 @@ WIDTH, HEIGHT = 1080, 1920
 # Text stays inside this box: clear of the platform buttons (right), the top bar and the caption band.
 SAFE = {"left": 120, "right": 780, "top": 300, "bottom": 1000}
 
-_NUM = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*([kKmMbB%x×]?)")
+_NUM = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*((?:[kKmMbB%x×](?![A-Za-z]))?)")  # "8 more" is 8, not 8 m(illion)
 
 
 def esc(text: str) -> str:
@@ -68,7 +68,7 @@ def numbers(text: str) -> list[tuple[float, str, str]]:
         except ValueError:
             continue
         value *= {"k": 1e3, "m": 1e6, "b": 1e9}.get(suffix.lower(), 1)
-        out.append((value, m.group(0).strip(), suffix))
+        out.append((value, m.group(0).strip().rstrip(".,"), suffix))
     return out
 
 
@@ -104,7 +104,11 @@ class Ctx:
         """The card's list, else the spoken line in short phrases."""
         if self.card is not None and self.card.items:
             return [i for i in self.card.items if i.strip()][:most]
-        parts = [p.strip() for p in re.split(r"(?<=[,.;:!?])\s+", self.text()) if p.strip()]
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", self.text()) if p.strip()]
+        if len(parts) < 2:  # one sentence: its clauses, and an opening "First," or "Yes," stays with what follows
+            parts = [p.strip() for p in re.split(r"(?<=[,;:])\s+", self.text()) if p.strip()]
+            if len(parts) > 1 and len(parts[0].split()) == 1:
+                parts[:2] = [f"{parts[0]} {parts[1]}"]
         if len(parts) < 2:
             words = self.text().split()
             size = max(3, (len(words) + 2) // 3)

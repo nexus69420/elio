@@ -1,0 +1,445 @@
+{
+ "app-tour": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "pip",
+   "broll",
+   "face",
+   "pip",
+   "broll"
+  ],
+  "made_from": "9a95486b295503e0",
+  "notes": [],
+  "seconds": 11.7,
+  "typical_shot": 1.93
+ },
+ "blocky": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "broll",
+   "stack",
+   "broll"
+  ],
+  "made_from": "f7d919be7816586d",
+  "notes": [],
+  "seconds": 9.9,
+  "typical_shot": 2.72
+ },
+ "blueprint": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "broll",
+   "explainer",
+   "stack"
+  ],
+  "made_from": "2acbcf88936d1287",
+  "notes": [],
+  "seconds": 11.4,
+  "typical_shot": 2.38
+ },
+ "calm-coach": {
+  "hits": [],
+  "layouts": [
+   "face",
+   "face",
+   "quote",
+   "face",
+   "broll"
+  ],
+  "made_from": "e4bd43fe8e317c75",
+  "notes": [],
+  "seconds": 15.8,
+  "typical_shot": 3.21
+ },
+ "chalkboard": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "broll",
+   "explainer",
+   "explainer",
+   "broll",
+   "quote"
+  ],
+  "made_from": "19f647b1c2c017a6",
+  "notes": [],
+  "seconds": 14.8,
+  "typical_shot": 2.55
+ },
+ "chat-drama": {
+  "hits": [],
+  "layouts": [
+   "chat",
+   "chat",
+   "broll",
+   "chat",
+   "chat"
+  ],
+  "made_from": "f7e02694d99430bf",
+  "notes": [],
+  "seconds": 13.1,
+  "typical_shot": 2.55
+ },
+ "cheat-sheet": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "typer",
+   "explainer",
+   "typer",
+   "quote"
+  ],
+  "made_from": "27e9dc22ea0aec5c",
+  "notes": [],
+  "seconds": 12.8,
+  "typical_shot": 2.52
+ },
+ "data-desk": {
+  "hits": [
+   "counter"
+  ],
+  "layouts": [
+   "explainer",
+   "bars",
+   "broll",
+   "bars"
+  ],
+  "made_from": "2551784b72d0a9eb",
+  "notes": [],
+  "seconds": 11.0,
+  "typical_shot": 2.55
+ },
+ "desi": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "broll",
+   "broll",
+   "quote"
+  ],
+  "made_from": "6cf176a2187e4afa",
+  "notes": [],
+  "seconds": 16.6,
+  "typical_shot": 3.2
+ },
+ "desk-demo": {
+  "hits": [
+   "counter"
+  ],
+  "layouts": [
+   "face",
+   "broll",
+   "face",
+   "broll",
+   "popin",
+   "broll"
+  ],
+  "made_from": "0e4feaca4fb6033a",
+  "notes": [],
+  "seconds": 14.7,
+  "typical_shot": 2.5
+ },
+ "documentary": {
+  "hits": [],
+  "layouts": [
+   "broll",
+   "explainer",
+   "broll",
+   "broll"
+  ],
+  "made_from": "c6d705b24724c1ae",
+  "notes": [],
+  "seconds": 18.0,
+  "typical_shot": 5.43
+ },
+ "drop-day": {
+  "hits": [
+   "flash",
+   "flash"
+  ],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "quote",
+   "broll",
+   "explainer",
+   "quote",
+   "broll",
+   "explainer"
+  ],
+  "made_from": "f6aa6bbcd627a27e",
+  "notes": [],
+  "seconds": 9.9,
+  "typical_shot": 1.23
+ },
+ "founder-note": {
+  "hits": [],
+  "layouts": [
+   "face",
+   "face",
+   "quote",
+   "face",
+   "face"
+  ],
+  "made_from": "0c1e9d787a143aa3",
+  "notes": [],
+  "seconds": 15.4,
+  "typical_shot": 2.66
+ },
+ "jump-cut": {
+  "hits": [
+   "bigword",
+   "bigword",
+   "bigword"
+  ],
+  "layouts": [
+   "face",
+   "face",
+   "popin",
+   "face",
+   "face",
+   "split",
+   "face"
+  ],
+  "made_from": "3962d92ed2aa3789",
+  "notes": [],
+  "seconds": 11.3,
+  "typical_shot": 1.51
+ },
+ "kind-words": {
+  "hits": [],
+  "layouts": [
+   "quote",
+   "quote",
+   "broll",
+   "quote"
+  ],
+  "made_from": "c9c9933401f999d6",
+  "notes": [],
+  "seconds": 13.5,
+  "typical_shot": 3.18
+ },
+ "kinetic": {
+  "hits": [
+   "bigword"
+  ],
+  "layouts": [
+   "popin",
+   "face",
+   "split",
+   "broll"
+  ],
+  "made_from": "16103589a3d8b1a1",
+  "notes": [],
+  "seconds": 10.9,
+  "typical_shot": 3.18
+ },
+ "midnight": {
+  "hits": [],
+  "layouts": [
+   "broll",
+   "broll",
+   "explainer",
+   "broll",
+   "broll"
+  ],
+  "made_from": "780908a56126e201",
+  "notes": [],
+  "seconds": 18.6,
+  "typical_shot": 3.66
+ },
+ "myth-check": {
+  "hits": [
+   "flash",
+   "flash"
+  ],
+  "layouts": [
+   "quote",
+   "broll",
+   "quote",
+   "explainer",
+   "broll",
+   "quote"
+  ],
+  "made_from": "c811f4809c69b53a",
+  "notes": [],
+  "seconds": 14.4,
+  "typical_shot": 2.3
+ },
+ "notebook": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "broll",
+   "explainer",
+   "explainer",
+   "broll"
+  ],
+  "made_from": "1884877122c6a838",
+  "notes": [],
+  "seconds": 11.5,
+  "typical_shot": 2.02
+ },
+ "offer-burst": {
+  "hits": [
+   "bigword",
+   "bigword"
+  ],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "broll",
+   "wall",
+   "explainer",
+   "broll"
+  ],
+  "made_from": "dc1631c6d90113cb",
+  "notes": [],
+  "seconds": 10.8,
+  "typical_shot": 1.84
+ },
+ "podcast-clip": {
+  "hits": [],
+  "layouts": [
+   "face",
+   "face",
+   "face",
+   "quote"
+  ],
+  "made_from": "25858c205864fef7",
+  "notes": [],
+  "seconds": 15.3,
+  "typical_shot": 4.04
+ },
+ "postcard": {
+  "hits": [],
+  "layouts": [
+   "broll",
+   "wall",
+   "broll",
+   "broll",
+   "wall"
+  ],
+  "made_from": "263cbb6b2f8568e5",
+  "notes": [],
+  "seconds": 13.0,
+  "typical_shot": 2.44
+ },
+ "say-it-big": {
+  "hits": [
+   "bigword",
+   "bigword",
+   "bigword"
+  ],
+  "layouts": [
+   "popin",
+   "face",
+   "face",
+   "broll"
+  ],
+  "made_from": "b8d87331c219e16e",
+  "notes": [],
+  "seconds": 11.0,
+  "typical_shot": 2.54
+ },
+ "scrapbook": {
+  "hits": [],
+  "layouts": [
+   "wall",
+   "broll",
+   "wall",
+   "explainer",
+   "broll"
+  ],
+  "made_from": "efd0b70d7414af6e",
+  "notes": [],
+  "seconds": 12.1,
+  "typical_shot": 2.24
+ },
+ "screen-coach": {
+  "hits": [],
+  "layouts": [
+   "popin",
+   "pip",
+   "pip",
+   "face",
+   "stack"
+  ],
+  "made_from": "c64933e188da5c05",
+  "notes": [],
+  "seconds": 11.0,
+  "typical_shot": 1.9
+ },
+ "soft-light": {
+  "hits": [],
+  "layouts": [
+   "broll",
+   "broll",
+   "quote",
+   "broll"
+  ],
+  "made_from": "78069f096031abfe",
+  "notes": [],
+  "seconds": 14.5,
+  "typical_shot": 3.42
+ },
+ "split-desk": {
+  "hits": [],
+  "layouts": [
+   "split",
+   "split",
+   "face",
+   "split",
+   "pip"
+  ],
+  "made_from": "a3768907e4cd920b",
+  "notes": [],
+  "seconds": 11.7,
+  "typical_shot": 2.18
+ },
+ "step-cards": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "stack",
+   "broll",
+   "stack",
+   "broll"
+  ],
+  "made_from": "5e5a7eaabcb831a3",
+  "notes": [],
+  "seconds": 13.0,
+  "typical_shot": 2.31
+ },
+ "terminal": {
+  "hits": [],
+  "layouts": [
+   "explainer",
+   "explainer",
+   "broll",
+   "explainer"
+  ],
+  "made_from": "748c51a90d254349",
+  "notes": [],
+  "seconds": 11.4,
+  "typical_shot": 2.98
+ },
+ "whiteboard": {
+  "hits": [],
+  "layouts": [
+   "split",
+   "explainer",
+   "face",
+   "stack",
+   "explainer"
+  ],
+  "made_from": "c61ede4f2a89c3b4",
+  "notes": [],
+  "seconds": 14.1,
+  "typical_shot": 2.58
+ }
+}

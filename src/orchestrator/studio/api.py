@@ -684,6 +684,19 @@ async def lab_delete(lab_id: str, actor: str = Depends(require_actor)) -> dict:
 media_router = APIRouter(prefix="/studio-media")
 
 
+@media_router.get("/examples/{name}")
+async def example_media(name: str):
+    """A catalogue style's example video or poster: our own footage, so no signature is needed."""
+    from orchestrator.studio.examples import EXAMPLES_DIR
+    from orchestrator.studio.recipes import load_all
+
+    style_id, _, ext = name.rpartition(".")
+    target = EXAMPLES_DIR / f"{style_id}.{ext}"
+    if style_id not in load_all() or ext not in ("mp4", "jpg") or not target.is_file():
+        raise HTTPException(404, "Not found")
+    return FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
+
+
 @media_router.get("/lab/{lab_id}/{token}/{path:path}")
 async def lab_media(lab_id: str, token: str, path: str):
     """The contact sheet and its frames (signed like the reel media URLs)."""

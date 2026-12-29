@@ -218,6 +218,12 @@ def _decor(style: dict, total: float) -> tuple[str, str, list[str]]:
         """
         tweens = ['tl.to(".draw", {strokeDashoffset: 0, duration: 1.4, ease: "power2.inOut", stagger: 0.5}, 0.2);']
         return html_, css, tweens
+    if kind == "panel":  # the skin's own drawn background, with a slow light so it is never frozen
+        return ('<div id="glow"></div>', f"""
+      #root {{ background: {style["panel"]}; }}
+      #glow {{ position: absolute; left: 290px; top: 360px; width: 500px; height: 500px; border-radius: 50%;
+              background: var(--accent); filter: blur(160px); opacity: 0.16; }}
+    """, [f'tl.fromTo("#glow", {{x: -120, y: 0}}, {{x: 120, y: 260, duration: {total:.3f}, ease: "sine.inOut"}}, 0);'])
     # default: grid + moving glow
     html_ = '<div class="grid"></div><div id="glow"></div>'
     css = """
@@ -475,9 +481,31 @@ _SAMPLES: dict[str, tuple[str, str, list[str], str, str]] = {
 }
 
 
+def _example_storyboard(style_id: str) -> Storyboard | None:
+    """A catalogue style previews with the first lines of its own example script."""
+    from orchestrator.studio.edit import make_card
+    from orchestrator.studio.recipes import load_all
+    from orchestrator.studio.schemas import Scene
+
+    recipe = load_all().get(style_id)
+    if recipe is None or recipe.example is None:
+        return None
+    lines = [s for s in re.split(r"(?<=[.!?])\s+", recipe.example.script) if len(s.split()) >= 3][:4]
+    cta = get_style(style_id)["sample_prompt"].rpartition("keyword: ")[2].strip()
+    scenes = [make_card(line, k, hook=k == 0) for k, line in enumerate(lines)]
+    scenes.append(Scene(kind="cta", kicker="WANT IT?", headline=f"Comment {cta}", highlight=cta,
+                        voiceover=f"Comment {cta.lower()} below"))
+    return Storyboard(title=scenes[0].headline, cta_keyword=cta, caption=scenes[0].headline, hashtags=["shorts"],
+                      scenes=scenes)
+
+
 def sample_storyboard(style_id: str) -> Storyboard:
     from orchestrator.studio.schemas import Scene
 
+    if style_id not in _SAMPLES:
+        board = _example_storyboard(style_id)
+        if board is not None:
+            return board
     hook, hl, items, stat, cta = _SAMPLES.get(style_id, _SAMPLES["kinetic"])
     return Storyboard(
         title=hook, cta_keyword=cta, caption=hook, hashtags=["shorts"],

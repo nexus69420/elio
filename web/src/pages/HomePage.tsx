@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Clapperboard, Film, Loader2, Mic, Sparkles, Upload, Video, Wand2 } from "lucide-react";
-import { api, apiForm, apiText, errorText, Reel, StudioStyle, VideoMode } from "../api";
+import { API, api, apiForm, apiText, errorText, Reel, StudioStyle, VideoMode } from "../api";
 import { useWorkspace } from "../workspace/WorkspaceContext";
 
 export const STUDIO_FOCUS_KEY = "elio.studio.focus";
 export const EDITOR_FOCUS_KEY = "elio.editor.focus";
+export const STYLE_PICK_KEY = "elio.style.pick";
 
 const MODES: { id: VideoMode; title: string; blurb: string; icon: typeof Video }[] = [
   { id: "talking_head", title: "Edit my video", blurb: "Your talking head: cuts, captions, zooms, cards, split screens, B-roll.", icon: Video },
@@ -67,6 +68,22 @@ function FilePick({ label, accept, multiple, files, onFiles, hint }: {
 const PREVIEW_W = 252;
 const SCALE = PREVIEW_W / 1080;
 
+/** A style's example as Elio rendered it; it plays (muted) while its card is the selected one. */
+function ExampleClip({ style, playing }: { style: StudioStyle; playing: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    if (playing) v.play().catch(() => undefined);
+    else v.pause();
+  }, [playing]);
+  return (
+    <div className="style-preview" style={{ background: style.bg }}>
+      <video ref={ref} src={API + style.example!.video} poster={API + style.example!.poster} muted loop playsInline preload="none" />
+    </div>
+  );
+}
+
 /** Live, looping preview of a style: the real composition template with sample text. */
 function StylePreview({ style, live }: { style: StudioStyle; live: boolean }) {
   const [html, setHtml] = useState("");
@@ -101,7 +118,7 @@ function StylePreview({ style, live }: { style: StudioStyle; live: boolean }) {
 
 export function HomePage() {
   const { setPage } = useWorkspace();
-  const [styles, setStyles] = useState<StudioStyle[]>([]);
+  const [all, setStyles] = useState<StudioStyle[]>([]);
   const [index, setIndex] = useState(0);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -113,6 +130,10 @@ export function HomePage() {
   const [music, setMusic] = useState<File[]>([]);
   const [language, setLanguage] = useState("");
   const track = useRef<HTMLDivElement>(null);
+  const [pick, setPick] = useState(() => sessionStorage.getItem(STYLE_PICK_KEY) || "");
+
+  // only styles that work with what the creator is starting from
+  const styles = useMemo(() => all.filter((s) => !s.recipe || s.recipe.modes.includes(mode)), [all, mode]);
 
   useEffect(() => {
     api<StudioStyle[]>("/v1/studio/styles").then(setStyles).catch((e) => setError(String(e.message || e)));
@@ -121,15 +142,31 @@ export function HomePage() {
 
   const selected = styles[index];
 
+  useEffect(() => {
+    // keep the chosen style (from the Styles page, or the last card) when the list changes with the mode
+    if (!all.length) return;
+    const chosen = all.find((s) => s.id === pick);
+    if (chosen?.recipe && !chosen.recipe.modes.includes(mode) && sessionStorage.getItem(STYLE_PICK_KEY)) {
+      setMode(chosen.recipe.modes[0] as VideoMode);
+      return;
+    }
+    sessionStorage.removeItem(STYLE_PICK_KEY);
+    const i = Math.max(0, styles.findIndex((s) => s.id === pick));
+    setIndex(i);
+    const card = track.current?.children[i] as HTMLElement | undefined;
+    card?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [all, styles]);
+
   const go = useCallback(
     (next: number) => {
       if (!styles.length) return;
       const i = (next + styles.length) % styles.length;
       setIndex(i);
+      setPick(styles[i].id);
       const card = track.current?.children[i] as HTMLElement | undefined;
       card?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
     },
-    [styles.length]
+    [styles]
   );
 
   useEffect(() => {
@@ -228,7 +265,11 @@ export function HomePage() {
               onClick={() => go(i)}
               style={{ ["--accent" as any]: s.accent }}
             >
-              <StylePreview style={s} live={Math.abs(i - index) <= 2} />
+              {s.example && mode !== "faceless" ? (
+                <ExampleClip style={s} playing={i === index} />
+              ) : (
+                <StylePreview style={s} live={Math.abs(i - index) <= 2} />
+              )}
               <div className="style-card-meta">
                 <strong>{s.name}</strong>
                 <span>{s.tagline}</span>
@@ -312,7 +353,7 @@ export function HomePage() {
               <button key={r.id} type="button" className="recent-card" onClick={() => openReel(r)}>
                 <strong>{r.storyboard?.title || r.prompt}</strong>
                 <span className="muted">
-                  {styles.find((s) => s.id === r.style)?.name || r.style} · {r.status}
+                  {all.find((s) => s.id === r.style)?.name || r.style} · {r.status}
                 </span>
               </button>
             ))}

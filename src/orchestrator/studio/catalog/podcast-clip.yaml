@@ -1,0 +1,35 @@
+id: podcast-clip
+name: Podcast clip
+section: talking_head
+modes: [talking_head, voiceover]
+footage: A clip from a podcast, call or long talk
+fits: [podcasts, interviews, speeches]
+rule: "The words are the show, so they arrive one at a time and nothing competes."
+shots:
+  opener: face
+  cycle: [face, face, quote]
+  no_face_opener: quote
+  no_face_cycle: [quote, broll, explainer]
+  broll_every: 5
+  cameras: [push, hold, pull]
+  hits_every: 6
+moves:
+  - {when: line_start, do: camera.push, secs: 3.0, ease: sine.inOut, note: "slow push through the thought"}
+  - {when: "word:emphasis", do: caption.pop, secs: 0.12, ease: power2.out, note: "each word appears as it is said"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "end on the line people will share"}
+pace: {shot: [2.4, 5.0], longest_shot: 9, longest_still: 4.5, max_pause: 0.5, line_words: 16, min_line: 1.7}
+captions: {preset: karaoke, words: 3}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.08}
+grade: cool
+never:
+  - cards over a speaker mid-thought
+  - sound effects
+checks:
+  - it reads with the sound off
+skin: podcast-clip
+example:
+  script: "People think confidence comes first, and then you do the thing. It is the other way around. You do it badly, in front of people, and you survive. Then you do it again, a little less badly. Confidence is just the memory of surviving."
+  speaker: true
+  look: 0
+  scenes: [mic]
+  voice: Tessa

@@ -1,0 +1,35 @@
+id: step-cards
+name: Step cards
+section: tutorial
+modes: [talking_head, voiceover, broll, faceless]
+footage: A process with three to six steps; clips of each step help
+fits: [recipes, crafts, routines, how-to]
+rule: "One step on top at a time, with the finished ones still in sight."
+shots:
+  opener: popin
+  cycle: [stack, broll, face]
+  no_face_opener: explainer
+  no_face_cycle: [broll, stack]
+  broll_every: 3
+  cameras: [hold]
+  hits_every: 3
+moves:
+  - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "each step pushes the last one up"}
+  - {when: first_line, do: card.drop, secs: 0.5, ease: back.out, note: "the dish or result is named first"}
+  - {when: "word:number", do: block.counter, secs: 1.1, ease: power2.out, note: "how many steps, or how long"}
+pace: {shot: [2.0, 4.2], longest_shot: 7, longest_still: 3.0, max_pause: 0.35, line_words: 12, min_line: 1.4}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.16}
+grade: warm
+never:
+  - two steps in one breath
+  - amounts that were not said
+checks:
+  - you could cook or build it from the pause frames
+skin: step-cards
+example:
+  script: "Here is masala chai in 4 steps. Crush some ginger, then add cardamom. Boil them in water for 3 minutes. Now add the rest: tea, milk and sugar. Let it rise twice, and strain it. Pour it while it is still hot."
+  speaker: false
+  look: 0
+  scenes: [chai, spices]
+  voice: Tara

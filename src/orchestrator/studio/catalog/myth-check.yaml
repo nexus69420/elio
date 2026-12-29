@@ -1,0 +1,35 @@
+id: myth-check
+name: Myth check
+section: faceless
+modes: [voiceover, broll, faceless, talking_head]
+footage: A claim you can disprove, with your source
+fits: [health, history, science, finance myths]
+rule: "Quote the claim exactly, hit it once, then show what is true."
+shots:
+  opener: popin
+  cycle: [face, quote, split]
+  no_face_opener: quote
+  no_face_cycle: [explainer, broll, quote]
+  broll_every: 0
+  cameras: [punch, hold]
+  hits_every: 3
+moves:
+  - {when: first_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the myth goes up as a quote"}
+  - {when: line_start, do: block.flash, secs: 0.2, ease: power2.out, note: "one flash when the myth breaks"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the correction lights up"}
+pace: {shot: [1.8, 3.8], longest_shot: 6, longest_still: 3.5, max_pause: 0.35, line_words: 11, min_line: 1.4}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: tick, card: pop, punch: riser, music_volume: 0.1}
+grade: clean
+never:
+  - a correction without a source
+  - mocking whoever believed it
+checks:
+  - myth and fact are never on screen together unlabelled
+skin: myth-check
+example:
+  script: "Goldfish forget everything after 3 seconds. That is the myth, and it is not true. Goldfish can remember things for months. In tests, they learned to press a lever for food. They even learned what time the food came. So check the claim before you share it."
+  speaker: false
+  look: 0
+  scenes: [fish, lab]
+  voice: Daniel

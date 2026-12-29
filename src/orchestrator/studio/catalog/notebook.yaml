@@ -18,7 +18,7 @@ moves:
   - {when: "word:keyword", do: caption.highlight, secs: 0.25, ease: power2.out, note: "highlighter swipe on the key word"}
   - {when: list, do: card.slide, secs: 0.25, ease: power3.out, note: "list items arrive one by one"}
   - {when: number, do: block.bars, secs: 0.6, ease: power3.out, note: "numbers drawn as a chart"}
-pace: {shot: [2.0, 4.0], longest_shot: 7, longest_still: 3.0, max_pause: 0.35}
+pace: {shot: [2.0, 4.0], longest_shot: 7, longest_still: 3.0, max_pause: 0.35, min_line: 1.5}
 captions: {preset: boxed, words: 3}
 sound: {layout_change: pop, card: pop, punch: none, music_volume: 0.1}
 grade: clean
@@ -27,3 +27,9 @@ never:
 checks:
   - each card says one thing in seven words or fewer
 skin: notebook
+example:
+  script: "Want to remember more of what you read? Close the book after every chapter. Write down three things: the idea, an example and a question. Now open it and check the gaps. Testing yourself beats reading it twice."
+  speaker: false
+  look: 0
+  scenes: [books, desk]
+  voice: Karen

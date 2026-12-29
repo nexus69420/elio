@@ -5,6 +5,8 @@ platform buttons and the top bar never cover them. Each also works without a spe
 """
 from __future__ import annotations
 
+import re
+
 from orchestrator.studio.blocks.base import Block, Ctx, Out, enter, esc, media_el, numbers
 
 
@@ -94,6 +96,26 @@ class Chat(Block):
             out.sfx.append(("pop", at))
 
 
+_NOT_A_LABEL = frozenset("a an and are at but by for from had has have hours i in is it just more now of on only or so that "
+                         "the then they this to was we went were will with you your".split())
+
+
+def _spoken_rows(text: str) -> list[tuple[str, float, str]]:
+    """Bars from a spoken line, each labelled with the line's own words: "Sleep takes 8 hours and work takes 8 more"
+    gives Sleep 8, Work 8. "From X to Y" reads as Before and After; with nothing to go on a bar has no label."""
+    found = numbers(text)[:4]
+    if len(found) == 2 and re.search(r"\bfrom\s+\$?" + re.escape(found[0][1]) + r".*\bto\s+\$?" + re.escape(found[1][1]), text, re.I):
+        return [("Before", *found[0][:2]), ("After", *found[1][:2])]
+    rows, at = [], 0
+    for value, written, _ in found:
+        here = text.index(written, at)
+        clause = [c for c in re.split(r"[,.;:!?]|\band\b|\bbut\b", text[at:here]) if c.strip()]
+        words = [w for w in (clause[-1].split() if clause else []) if w.lower().strip("$") not in _NOT_A_LABEL]
+        rows.append((words[0].capitalize() if words else "", value, written))
+        at = here + len(written)
+    return rows
+
+
 class Bars(Block):
     id, name = "bars", "Bar chart"
     hint = "Numbers become bars that grow, biggest last."
@@ -102,6 +124,7 @@ class Bars(Block):
     css = f"""
       .ov.bars {{ {BG} }}
       .bars .kicker {{ position: absolute; left: 120px; top: 300px; }}
+      .bars-in {{ position: absolute; inset: 0; transform-origin: 450px 700px; }}
       .bars-title {{ position: absolute; left: 120px; top: 350px; width: 660px; font: 900 60px/1.05 var(--font-display);
                      color: var(--ink); letter-spacing: -0.02em; }}
       .bar {{ position: absolute; bottom: 980px; border-radius: 18px 18px 6px 6px; background: var(--accent);
@@ -122,9 +145,7 @@ class Bars(Block):
                     label = item.replace(written, "").strip(" :-–") or written
                     rows.append((label, value, written))
         if len(rows) < 2:
-            found = numbers(ctx.text())
-            rows = [(("Before", "After")[n] if len(found) == 2 else f"#{n + 1}", v, w)
-                    for n, (v, w, _) in enumerate(found[:4])]
+            rows = _spoken_rows(ctx.text())
         return rows[:4]
 
     def usable(self, ctx: Ctx) -> bool:
@@ -150,7 +171,7 @@ class Bars(Block):
             parts.append(f'<div id="{oid}v{k}" class="bar-val" style="left:{x:.0f}px;width:{width:.0f}px;'
                          f'top:{940 - h - 60:.0f}px">{esc(written)}</div>')
             parts.append(f'<div class="bar-lab" style="left:{x:.0f}px;width:{width:.0f}px">{esc(label[:18])}</div>')
-        out.over.append(_frame(ctx, "bars", "".join(parts)))
+        out.over.append(_frame(ctx, "bars", f'<div class="bars-in">{"".join(parts)}</div>'))
         order = sorted(range(n), key=lambda k: rows[k][1])  # biggest grows last
         for rank, k in enumerate(order):
             at = ls + 0.25 + rank * 0.2

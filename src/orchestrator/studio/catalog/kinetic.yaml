@@ -33,3 +33,9 @@ checks:
   - every card appears on the word it names
   - the point still lands with the sound off
 skin: kinetic
+example:
+  script: "Your hook is too slow, so cut the hello. Say the result before you say your name. Then show three things: the problem, the fix and the proof. Put 1 idea on each card. End while they still want more."
+  speaker: true
+  look: 0
+  scenes: [phone, editor]
+  voice: Samantha

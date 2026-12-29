@@ -1,0 +1,35 @@
+id: chalkboard
+name: Chalkboard
+section: faceless
+modes: [voiceover, broll, faceless, talking_head]
+footage: A voice note or a question to answer
+fits: [science, school topics, how things work]
+rule: "Ask one question, then answer it one chalk line at a time."
+shots:
+  opener: split
+  cycle: [split, face, explainer]
+  no_face_opener: explainer
+  no_face_cycle: [explainer, broll, explainer]
+  broll_every: 0
+  cameras: [hold, push]
+  hits_every: 4
+moves:
+  - {when: line_start, do: card.type, secs: 0.4, ease: steps, note: "each line is written up as it is said"}
+  - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "steps move up the board"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the answer, underlined"}
+pace: {shot: [2.0, 4.0], longest_shot: 7, longest_still: 3.5, max_pause: 0.45, line_words: 12, min_line: 1.5}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: none, card: tick, punch: none, music_volume: 0.1}
+grade: clean
+never:
+  - an answer before the question
+  - facts that were not in the script
+checks:
+  - a twelve-year-old could follow it
+skin: chalkboard
+example:
+  script: "Why is the sky blue and not white? Sunlight is made of every colour at once. Air scatters blue light far more than red. So blue reaches your eyes from every direction. At sunset the light travels further through the air. Most of the blue is gone, and the reds are left."
+  speaker: false
+  look: 0
+  scenes: [sky, sea, sunset]
+  voice: Karen

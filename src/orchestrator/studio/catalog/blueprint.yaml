@@ -20,7 +20,7 @@ moves:
   - {when: layout_change, do: sfx.pop, secs: 0.15, ease: none}
   - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "steps stack up like parts of a drawing"}
   - {when: number, do: block.bars, secs: 0.6, ease: power3.out, note: "two or more numbers become a chart"}
-pace: {shot: [1.2, 3.0], longest_shot: 5, longest_still: 2.5, max_pause: 0.3}
+pace: {shot: [1.2, 3.0], longest_shot: 5, longest_still: 2.5, max_pause: 0.3, min_line: 1.3}
 captions: {preset: boxed, words: 2}
 sound: {layout_change: pop, card: pop, punch: none, music_volume: 0.12}
 grade: clean
@@ -30,3 +30,9 @@ never:
 checks:
   - every card can be read in the time it is on screen
 skin: blueprint
+example:
+  script: "Plan a whole week of posts in one sitting. Pick 3 ideas you could explain to a friend. Write every hook before you write a script. Then do it in batches: film, edit and schedule. One session covers 7 days."
+  speaker: false
+  look: 0
+  scenes: [calendar, desk, phone]
+  voice: Samantha

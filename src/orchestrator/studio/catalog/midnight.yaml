@@ -1,0 +1,35 @@
+id: midnight
+name: Midnight tale
+section: story
+modes: [voiceover, broll, faceless, talking_head]
+footage: A story told in one voice, with a few dark pictures
+fits: [horror, suspense, true incidents, Hindi stories]
+rule: "Hold the picture longer than is comfortable, then say the quiet thing."
+shots:
+  opener: face
+  cycle: [broll, face, broll, quote]
+  no_face_opener: broll
+  no_face_cycle: [broll, broll, explainer]
+  broll_every: 2
+  cameras: [push]
+  hits_every: 6
+moves:
+  - {when: line_start, do: camera.push, secs: 4.0, ease: sine.inOut, note: "the picture creeps closer"}
+  - {when: line_start, do: layout.broll, secs: 0.8, ease: sine.inOut, note: "a new picture for each turn of the story"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the last line alone in the dark"}
+pace: {shot: [2.4, 5.0], longest_shot: 9, longest_still: 5.0, max_pause: 0.8, line_words: 13, min_line: 1.8}
+captions: {preset: minimal, words: 4}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.2}
+grade: night
+never:
+  - jump-scare flashes
+  - jokes in the captions
+checks:
+  - the twist is not on screen before it is said
+skin: midnight
+example:
+  script: "Raat ke do baje the, aur highway khaali tha. Tabhi saamne ek truck ki light dikhi. Woh ruka nahi, bas driver ne haath hilaya. Subah dhaabe par maine uske baare mein poocha. Unhone kaha, us raat koi truck wahan se guzra hi nahi."
+  speaker: false
+  look: 0
+  scenes: [road, headlights, city]
+  voice: Rishi

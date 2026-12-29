@@ -156,24 +156,61 @@ def spoken_list(text: str) -> tuple[str, list[str]]:
     if not lead and not re.search(r",[^,]*\s(?:and|or)\s[^,]*$", rest):
         return "", []  # without a lead-in it needs the closing "..., x and y" of a real list
     parts = [p.strip(" .!?;\"'") for p in re.split(r",\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+", rest) if p.strip(" .!?;")]
+    if parts and not lead and parts[0].lower() in ("first", "then", "next", "now", "so", "finally", "yes", "no"):
+        return "", []  # "First, crush the ginger and the cardamom" is one step, not a list
     if 3 <= len(parts) <= 4 and all(1 <= len(p.split()) <= 4 for p in parts):
         return lead.strip(), parts
     return "", []
 
 
+DANGLING = frozenset("a an and are as at be but by for from if in into is it its my no not of on or our so than that "
+                     "the their then to was were when which while who with you your ek ka ke ki ko mein par se aur ne".split())
+
+
+def headline_words(text: str, most: int = 9) -> list[str]:
+    """The words a card shows: one whole thought, never cut in the middle of a phrase.
+
+    It stays inside the line's first real sentence. A longer one ends at a clause break if there is one,
+    otherwise after `most` words, minus any word left hanging ("before you write a" -> "before you write").
+    """
+    sentence = next((s for s in re.split(r"(?<=[.!?])\s+", text) if len(s.split()) >= 3), text)
+    raw = [w for w in sentence.split() if w.strip(",.!?;:\"'")]
+    if len(raw) > most + 2:  # a word or two over still fits; better that than half a sentence
+        clause = [i + 1 for i, w in enumerate(raw[:most]) if w.endswith((",", ";", ":")) and i >= 2]
+        raw = raw[:clause[-1] if clause else most]
+        while len(raw) > 3 and raw[-1].lower().strip(",.;:") in DANGLING:
+            raw.pop()
+    return [w.strip(".!;:\"'") for w in raw[:-1]] + [raw[-1].strip(",.!;:\"'")] if raw else []
+
+
+# "Day 3", "Sunday at 9", "shift 4": a number after one of these is a label, not a figure worth showing huge.
+LABELS = frozenset("day at step part chapter episode level number no shift page season round room week din".split())
+
+
+def _figure(text: str):
+    """The number in a headline worth a big stat, as a match, or None."""
+    for m in _NUMBER.finditer(text):
+        before = text[:m.start()].split()
+        if m[1].strip() != "1" and not (before and before[-1].lower().strip(",.") in LABELS):
+            return m
+    return None
+
+
 def make_card(text: str, n: int, *, hook: bool = False) -> Scene:
     clean = re.sub(r"\s+", " ", text).strip()
-    words = [w.strip(",.!?;:\"'") for w in clean.split() if w.strip(",.!?;:\"'")]
-    headline = " ".join(words[:7]) or "…"
+    words = headline_words(clean)
+    headline = " ".join(words) or "…"
     lead, items = spoken_list(clean)
+    if not items:  # a list inside a longer line still becomes one
+        lead, items = next((r for r in map(spoken_list, re.split(r"(?<=[.!?])\s+", clean)) if r[1] and r[0]), ("", []))
     if items and not hook:
-        return Scene(kind="list", kicker=f"{n:02d}", headline=lead or headline, items=items, voiceover=clean)
-    focus = max(words[:7], key=len) if words else ""
-    number = _NUMBER.search(clean)
+        return Scene(kind="list", headline=lead or headline, items=items, voiceover=clean)
+    focus = max((w.rstrip("?,") for w in words), key=_weight) if words else ""
+    number = _figure(headline)  # the figure and the headline are always from the same sentence
     if number and not hook:
         return Scene(kind="stat", kicker="", headline=headline, highlight=focus if focus != number[1] else "",
                      stat=number[1].strip(), voiceover=clean)
-    return Scene(kind="hook" if hook else "point", kicker="" if hook else f"{n:02d}", headline=headline,
+    return Scene(kind="hook" if hook else "point", headline=headline,
                  highlight=focus if len(focus) > 3 else "", voiceover=clean)
 
 
@@ -225,7 +262,7 @@ def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None) ->
         layout = layout_for(k, has_face=has_face, has_broll=bool(broll), shots=shots)
         camera = cameras[k % len(cameras)] if layout in ("face", "popin") else "hold"
         span = list(range(first, last + 1))
-        zoom = max(span, key=lambda i: len(_bare(words[i].text))) if camera == "punch" else -1
+        zoom = max(span, key=lambda i: _weight(words[i].text)) if camera == "punch" else -1
         asset, media = "", []
         if layout in ("broll", "pip") and broll:
             asset = broll[b % len(broll)].id
@@ -268,15 +305,29 @@ def _usable(line: Line, words: list[Word], has_face: bool, broll: list[Asset]) -
     return block.usable(_plan_ctx(line, words, has_face, broll))
 
 
+# Long but empty: a big word or punch-in never lands on one of these while the line has a better word.
+FILLER = frozenset("about actually most much many after again always another anything basically because before being could does "
+                   "every everything exactly from have into itself just maybe never really should something that "
+                   "their them then there these they thing things this those through what whatever when where which "
+                   "while with without would your".split())
+
+
+def _weight(text: str) -> tuple[bool, int]:
+    bare = _bare(text)
+    return bare not in FILLER, len(bare)
+
+
 def _pick_word(when: str, k: int, n_lines: int, line: Line, words: list[Word], room: float) -> int:
     """The word a hit lands on for a trigger, or -1. It leaves `room` seconds before the line ends."""
     span = [i for i in range(line.first, line.last + 1) if words[line.last].end - words[i].start >= room]
     if not span:
         return -1
     if when in ("word:number", "number"):
-        return next((i for i in span if re.search(r"\d", words[i].text)), -1)
+        # a year is a date, not an amount: it never counts up
+        return next((i for i in span if re.search(r"\d", words[i].text)
+                     and not re.fullmatch(r"(1[5-9]|20)\d\d", _bare(words[i].text))), -1)
     if when in ("word:emphasis", "word:longest", "word:keyword"):
-        return max(span, key=lambda i: len(_bare(words[i].text)))
+        return max(span, key=lambda i: _weight(words[i].text))
     if when == "punch":
         return line.zoom_word if line.zoom_word in span else -1
     if when == "line_start" or (when == "first_line" and k == 0) or (when == "last_line" and k == n_lines - 1):
