@@ -10,6 +10,8 @@ const GESTURES = {
   stop: [[205, 500, 95, "fist"], [350, -110, -84, "open"]],
   thumb: [[205, 500, 95, "fist"], [150, 215, 190, "thumb"]],
   think: [[60, 300, 190, "fist"], [78, 5, 236, "point"]],
+  open: [[205, 520, 95, "fist"], [138, 262, -108, "open"]],
+  both: [[158, 300, -104, "flat"], [150, 278, -104, "flat"]],
   wow: [[372, -140, -74, "open"], [372, -140, -74, "open"]],
 };
 
@@ -35,18 +37,19 @@ function hand(pose, skin, shade) {
   return draw([finger(16, -22, -78, 58, 29)]) + palm + draw([finger(54, -22, -24, 64), finger(60, -6, -7, 74), finger(58, 12, 10, 68), finger(48, 26, 30, 50, 24)]);
 }
 function arm(side, [x, y, ang, pose], look) {
-  const sx = 208, sy = 96, [ex, ey, hx, hy] = elbow(sx, sy, x, y, 232, 216, y > 330 ? -0.6 : y > 150 || x < 200 ? -1 : 1);
+  const sx = 212, sy = 124, [ex, ey, hx, hy] = elbow(sx, sy, x, y, 232, 216, y > 330 ? -0.6 : y > 150 || x < 200 ? -1 : 1);
   const r = ang * Math.PI / 180, cx = hx - Math.cos(r) * 4, cy = hy - Math.sin(r) * 4;
   const k = 0.32, mx = mix(ex, hx, k), my = mix(ey, hy, k);
   return G(side < 0 ? "scale(-1 1)" : "", limb(mx, my, 38, hx, hy, 30, look.shade) + limb(mx, my, 35, hx, hy, 27, look.skin)
     + G(at(cx, cy, 1, ang), hand(pose, look.skin, look.shade))
-    + (look.long ? limb(ex, ey, 58, mix(ex, hx, 0.86), mix(ey, hy, 0.86), 42, look.topDark) + limb(ex, ey, 54, mix(ex, hx, 0.86), mix(ey, hy, 0.86), 38, look.top)
+    + (look.long ? limb(ex, ey, 54, mix(ex, hx, 0.86), mix(ey, hy, 0.86), 42, look.topDark) + limb(ex, ey, 50, mix(ex, hx, 0.86), mix(ey, hy, 0.86), 38, look.top)
       + `<path d="M${n1(mix(ex, hx, 0.88))} ${n1(mix(ey, hy, 0.88))}L${n1(mix(ex, hx, 1.0))} ${n1(mix(ey, hy, 1.0))}" stroke="${look.cuff}" stroke-width="84"/>` : "")
-    + limb(sx, sy, 80, ex, ey, 60, look.topDark) + limb(sx, sy, 76, ex, ey, 56, look.top)
-    + (look.long ? "" : limb(mix(sx, ex, 0.8), mix(sy, ey, 0.8), 60, ex, ey, 60, look.top) + limb(ex, ey, 55, mx, my, 48, look.top) + limb(mix(ex, hx, 0.24), mix(ey, hy, 0.24), 50, mx, my, 48, look.cuff))
+    + limb(sx, sy, 62, ex, ey, 54, look.topDark) + limb(sx, sy, 58, ex, ey, 50, look.top) + O(sx - 12, sy - 14, 58, 56, look.top)
+    + (look.long ? "" : limb(mix(sx, ex, 0.8), mix(sy, ey, 0.8), 52, ex, ey, 52, look.top) + limb(ex, ey, 55, mx, my, 48, look.top) + limb(mix(ex, hx, 0.24), mix(ey, hy, 0.24), 50, mx, my, 48, look.cuff))
     + L(`M${n1(mix(sx, ex, 0.25) - 26)} ${n1(mix(sy, ey, 0.25) + 34)}Q${n1(mix(sx, ex, 0.6) - 34)} ${n1(mix(sy, ey, 0.6) + 20)} ${n1(ex - 30)} ${n1(ey - 4)}`, look.topDark, 6, 'opacity=".5"'));
 }
 
+let UID = ""; // clip-path ids belong to one person at a time
 function face(o, look) {
   const { yaw, pitch, lag, m, md, open, gx, gy } = o, a = yaw * 0.62, RR = 178;
   // a feature at x on the front of the face, `deep` further out than the skin
@@ -54,17 +57,17 @@ function face(o, look) {
   const py = pitch * 16, [bi, bo, sm, es, lid] = md;
   let s = "";
   // ears sit on the far side of the turn
-  for (const side of [-1, 1]) { const x = side * 164 - yaw * 34, sc = clamp(1 - side * yaw * 0.9, 0.2, 1.25); s += G(at(x, 14 - py * 0.4, sc, side * 6, 1), O(0, 0, 30, 46, look.shade) + O(side * 3, 0, 25, 40, look.skin) + L("M-6 -18Q12 -8 2 12", look.shade, 7) + (look.earring && sc > 0.4 ? C(side * 4, 50, 11, look.earring) : "")); }
+  if (!look.covered) for (const side of [-1, 1]) { const x = side * 164 - yaw * 34, sc = clamp(1 - side * yaw * 0.9, 0.2, 1.25); s += G(at(x, 14 - py * 0.4, sc, side * 6, 1), O(0, 0, 30, 46, look.shade) + O(side * 3, 0, 25, 40, look.skin) + L("M-6 -18Q12 -8 2 12", look.shade, 7) + (look.earring && sc > 0.4 ? C(side * 4, 50, 11, look.earring) : "")); }
   const jaw = yaw * 20;
   const skull = `M-166 -40C-168 -196 168 -196 166 -40C170 60 ${150 + jaw} 122 ${96 + jaw} 176C${58 + jaw} 212 ${-58 + jaw} 212 ${-96 + jaw} 176C${-150 + jaw} 122 -170 60 -166 -40Z`;
-  s += `<clipPath id="skull"><path d="${skull}"/></clipPath>` + P(skull, look.skin);
-  s += `<g clip-path="url(#skull)">` + P(`M${-190 - yaw * 40} -200H${-116 - yaw * 40}C${-150 - yaw * 30} -40 ${-150 - yaw * 30} 90 ${-60 + jaw} 220H-220Z`, look.shade, 'opacity=".55"')
+  s += `<clipPath id="${UID}skull"><path d="${skull}"/></clipPath>` + P(skull, look.skin);
+  s += `<g clip-path="url(#${UID}skull)">` + P(`M${-190 - yaw * 40} -200H${-116 - yaw * 40}C${-150 - yaw * 30} -40 ${-150 - yaw * 30} 90 ${-60 + jaw} 220H-220Z`, look.shade, 'opacity=".55"')
     + O(0 - yaw * 14, -128 + py, 190, 62, look.shade, 'opacity=".55"') + "</g>";
   for (const x of [-98, 98]) { const [cx, cs] = at3(x); s += O(cx, 74 + py, 36 * cs, 24, look.blush, `opacity="${(0.34 + clamp(sm) * 0.2).toFixed(2)}"`); }
   // eyes
   for (const side of [-1, 1]) {
     const [x, sc] = at3(side * 70, 1.02), h = 45 * es * Math.max(open, 0.04), y = -4 + py;
-    const id = "eye" + (side < 0 ? "a" : "b");
+    const id = UID + "eye" + (side < 0 ? "a" : "b");
     if (open < 0.16) s += L(`M${n1(x - 38 * sc)} ${n1(y + 6)}Q${n1(x)} ${n1(y + 24)} ${n1(x + 38 * sc)} ${n1(y + 6)}`, look.line, 9);
     else {
       s += `<clipPath id="${id}"><ellipse cx="${n1(x)}" cy="${n1(y)}" rx="${n1(39 * sc)}" ry="${n1(h)}"/></clipPath>` + O(x, y, 39 * sc, h, "#fffdf8")
@@ -89,8 +92,8 @@ function face(o, look) {
       + L(`M${n1(mx - 18)} ${n1(y + 30)}q18 8 36 0`, look.shade, 6);
   } else {
     const d = `M${n1(mx - w)} ${n1(y - up)}C${n1(mx - w * 0.6)} ${n1(y - 14 - h * 0.18)} ${n1(mx + w * 0.6)} ${n1(y - 14 - h * 0.18)} ${n1(mx + w)} ${n1(y - up)}C${n1(mx + w * 0.86)} ${n1(y + h * 1.12)} ${n1(mx - w * 0.86)} ${n1(y + h * 1.12)} ${n1(mx - w)} ${n1(y - up)}Z`;
-    s += `<clipPath id="lips"><path d="${d}"/></clipPath>` + P(d, "#5a1620", `stroke="${look.lip}" stroke-width="10" stroke-linejoin="round"`)
-      + `<g clip-path="url(#lips)">` + (te > 0.05 ? R(mx - w, y - 34, w * 2, 34 + h * 0.1 + te * 6, "#fffaf2", 8) : "") + (to > 0.05 ? O(mx, y + h * 0.86, w * 0.6, h * 0.34 + 4, "#e0616b") : "") + "</g>";
+    s += `<clipPath id="${UID}lips"><path d="${d}"/></clipPath>` + P(d, "#5a1620", `stroke="${look.lip}" stroke-width="10" stroke-linejoin="round"`)
+      + `<g clip-path="url(#${UID}lips)">` + (te > 0.05 ? R(mx - w, y - 34, w * 2, 34 + h * 0.1 + te * 6, "#fffaf2", 8) : "") + (to > 0.05 ? O(mx, y + h * 0.86, w * 0.6, h * 0.34 + 4, "#e0616b") : "") + "</g>";
   }
   if (look.over) s += look.over({ yaw, py, jaw, at3 });
   return s;
@@ -98,12 +101,13 @@ function face(o, look) {
 
 /** o: {t, yaw, pitch, roll, gesture: [left, right], look, hair(front|back), wear} */
 function human(o, look) {
+  UID = o.id || "";
   const { t, yaw, pitch, roll } = o, breath = Math.sin(t * 1.9) * 4, bob = o.bob || 0;
   const nod = G(`translate(${n1(yaw * 16)} ${n1(-262 + breath * 1.3 + pitch * 8 + bob)}) rotate(${n1(roll)} 0 200)`, "§");
   const [backHead, frontHead] = [look.hairBack(o), look.hairFront(o)].map((h) => nod.replace("§", () => h));
   const f = nod.replace("§", () => face(o, look));
   const neck = P(`M-62 -120C-60 -60 -74 -10 -108 14L0 84L108 14C74 -10 60 -60 62 -120Z`, look.shade) + P(`M-56 -30C-40 6 40 6 56 -30C62 -6 80 6 100 15L0 74L-100 15C-80 6 -62 -6 -56 -30Z`, look.skin);
-  return backHead + G(at(0, breath + bob * 0.4), look.torso(o) + G(at(0, 0), neck) + look.collar(o)) + f + frontHead
+  return backHead + G(at(0, breath + bob * 0.4), look.torso(o) + G(at(0, 0), neck) + look.collar(o) + (look.scarf ? look.scarf(o) : "")) + f + frontHead
     + G(at(0, breath + bob * 0.4), arm(-1, o.gesture[0], look) + arm(1, o.gesture[1], look));
 }
 

@@ -133,11 +133,15 @@ export type EditLine = {
   camera: "hold" | "push" | "pull" | "punch";
   card: StudioScene | null;
   broll: string;
+  broll_start?: number;
+  mood?: string;
   zoom_word: number;
   media: string[];
   hits: LineHit[];
   why: string;
 };
+
+export type ScriptLine = { id: string; say: string; speaker: number };
 
 export type StudioEdit = {
   source: string;
@@ -149,6 +153,8 @@ export type StudioEdit = {
   grade: string;
   caption: string;
   caption_words: number;
+  caption_place?: string;
+  caption_size?: number;
   accent: string;
   music: string;
   music_volume: number;
@@ -189,6 +195,14 @@ export type StudioScene = {
   name?: string;
 };
 
+/** The two casts. They are drawn differently, so they never share a video. */
+export type Art = "2d" | "3d";
+/** A character as they appear in one video. Empty fields mean the character's own. */
+export type CastMember = { character: string; name: string; voice: string; outfit: string; color: string; saved?: string; art?: Art };
+/** A character that can be picked: one of Elio's, or one the creator changed and kept (`mine`). */
+export type Character = CastMember & { id: string; about: string; mine: boolean; art: Art };
+export type StudioCast = { characters: Character[]; outfits: { id: string; name: string; art: Art }[]; most: Record<Art, number> };
+
 export type Reel = {
   id: string;
   prompt: string;
@@ -210,6 +224,7 @@ export type Reel = {
   review?: { score?: number | null; notes?: string[]; checks?: Record<string, any>; critique?: boolean };
   posts?: StudioPost[];
   mode?: VideoMode;
+  cast?: CastMember[];
   edit?: StudioEdit | null;
   assets?: StudioAsset[];
   quality?: string;

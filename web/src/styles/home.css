@@ -1,7 +1,7 @@
 /* Home: one panel to start a video (input, look, go), then recent work. */
 .home > h1 { font-family: var(--display); font-size: 26px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
 
-.mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); margin: var(--s4) 0 var(--s3); }
+.mode-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); margin: var(--s4) 0 var(--s3); }
 .mode-card { display: flex; align-items: center; gap: var(--s3); min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r2); background: none; color: var(--muted); text-align: left; transition: background 0.12s, border-color 0.12s; }
 .mode-card svg { flex: none; }
 .mode-card span { min-width: 0; }
@@ -31,8 +31,6 @@
 .dz-clear { position: relative; z-index: 1; flex: none; margin-left: auto; }
 .dropzone.big .dz-clear { margin: 0; }
 
-.home-idea { display: grid; gap: var(--s3); }
-.home-idea.with-clips { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 .home-prompt { position: relative; }
 .home-prompt textarea { display: block; min-height: 148px; padding: 14px 16px; background: var(--bg); font-size: 16px; line-height: 1.5; }
 .home-prompt .btn { position: absolute; left: 12px; bottom: 12px; }
@@ -75,10 +73,17 @@
 
 @media (max-width: 700px) {
   .home-create { padding: var(--s4); }
-  .home-idea.with-clips { grid-template-columns: 1fr; }
-  .mode-card { padding: 10px; gap: var(--s2); }
+  .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mode-card { flex-direction: column; align-items: flex-start; padding: 10px; gap: 6px; font-size: 14px; }
   .mode-card small { display: none; }
   .home-look-head > .muted { display: none; }
   .dropzone.big > div > * { white-space: normal; }
   .home-go { flex-direction: column; align-items: stretch; gap: var(--s2); text-align: center; }
 }
+.home-ask { margin-top: var(--s3); display: flex; flex-wrap: wrap; gap: var(--s3); font-size: 13px; color: var(--muted); }
+.home-ask label { display: inline-flex; align-items: center; gap: var(--s2); }
+.home-ask select { width: auto; }
+.home-extras-label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+@media (max-width: 720px) { .mode-card:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+.home-music { grid-column: 1 / -1; }
+.home-music .music-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }

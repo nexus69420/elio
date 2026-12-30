@@ -7,11 +7,12 @@ from __future__ import annotations
 
 import json
 import re
+from difflib import SequenceMatcher
 from dataclasses import dataclass, field
 from typing import Optional
 
 from orchestrator.llm import client as llm_mod
-from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, CLASSIC_LAYOUTS, FACELESS_LAYOUTS, GRADES, HITS, LAYOUTS, Asset,
+from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, CLASSIC_LAYOUTS, FACELESS_LAYOUTS, GRADES, HITS, LAYOUTS, MOODS, Asset,
                                          Edit, Hit, Line, Scene,
                                          SceneTiming, Storyboard, Word)
 
@@ -511,34 +512,183 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
 
 EDITOR_SPEC = """You edit a short video by changing its edit settings. Apply the creator's request and return only JSON:
 {"summary": "what you changed, one sentence",
- "settings": {"grade"?: str, "caption"?: str, "caption_words"?: int, "accent"?: "#rrggbb", "music_volume"?: float,
+ "settings": {"grade"?: str, "caption"?: str, "caption_words"?: int, "caption_place"?: "top|middle|bottom", "caption_size"?: 0.7-1.4, "accent"?: "#rrggbb", "music_volume"?: float,
               "sfx"?: bool, "max_pause"?: float, "cut_fillers"?: bool, "music"?: "" to remove},
- "lines": [{"id": str, "layout"?: str, "camera"?: str, "card"?: {...}, "zoom_word"?: int, "broll"?: str}],
+ "lines": [{"id": str, "layout"?: str, "camera"?: str, "card"?: {...}, "zoom_word"?: int, "broll"?: str, "mood"?: "happy|excited|curious|worried|wow"}],
  "cut_words": [int], "restore_words": [int]}
 Grades: %s. Captions: %s. Layouts: %s. Cameras: %s. Only include what changes.""" % (
     ", ".join(GRADES), ", ".join(CAPTION_PRESETS), ", ".join(LAYOUTS), ", ".join(CAMERAS))
 
 
+REWRITE_SPEC = """
+Elio reads this script out itself, so you can also change what is said:
+- "say" on a line: its new spoken words, in full. Use it whenever the request is about the words, the joke, the hook, the ending or the story.
+- "new_lines": [{"after": line id, "say": str, "headline": str, "speaker"?: int}] adds spoken lines after that line, in order.
+- To remove a line, put its id in "remove_lines": [str].
+When you change what a line says, also give its card a new "headline" that fits. Changing only the headline does not change what is said.
+Keep the language, the character's voice and the lines the request is not about."""
+
+FIXED_SPEC = """
+The spoken words come from a real recording. You can cut them but never change or add any, so say so in "summary" if that was the request."""
+
+
 def _compact(edit: Edit) -> str:
-    lines = [{"id": ln.id, "n": n, "words": [ln.first, ln.last], "text": line_text(edit.words, ln),
+    lines = [{"id": ln.id, "n": n + 1, "words": [ln.first, ln.last], "text": line_text(edit.words, ln),
               "layout": ln.layout, "camera": ln.camera, "card": ln.card.headline if ln.card else None,
-              "broll": ln.broll} for n, ln in enumerate(edit.lines)]
-    settings = edit.model_dump(include={"grade", "caption", "caption_words", "accent", "music", "music_volume",
+              "broll": ln.broll, **({"speaker": ln.card.speaker, "name": ln.card.name} if ln.card and ln.card.name else {})}
+             for n, ln in enumerate(edit.lines)]
+    settings = edit.model_dump(include={"grade", "caption", "caption_words", "caption_place", "caption_size", "accent", "music", "music_volume",
                                         "sfx", "max_pause", "cut_fillers"})
     return json.dumps({"settings": settings, "lines": lines}, ensure_ascii=False)
 
 
-def apply_patch(edit: Edit, patch: dict, assets: list[Asset]) -> list[str]:
-    changed: list[str] = []
+def _new_card(old: Optional[Scene], new: dict) -> Scene:
+    """The model's changes on top of the card that is there: who speaks stays, and a new headline drops the old details."""
+    base = old.model_dump() if old is not None else {}
+    new = {k: v for k, v in new.items() if v is not None and k in Scene.model_fields and k not in ("voiceover", "speaker", "name")}
+    if new.get("headline") and new["headline"] != base.get("headline"):
+        base = {k: base[k] for k in ("kind", "voiceover", "speaker", "name") if k in base}
+    card = Scene.model_validate({**base, **new})
+    if (card.kind == "stat" and not card.stat) or (card.kind == "list" and not card.items):
+        card.kind = "point"
+    if card.highlight.lower() not in card.headline.lower():
+        card.highlight = ""
+    return card
+
+
+def rewrite_lines(edit: Edit, says: dict[str, str], new_lines: list[dict], removed: set[str]) -> bool:
+    """Change what is said. The times are placeholders until the voice is recorded again."""
+    old_words, words, lines = edit.words, [], []
+    changed = False
+
+    def speak(text: str, start: float, length: float) -> tuple[int, int]:
+        tokens = text.split()
+        first = len(words)
+        step = length / len(tokens)
+        words.extend(Word(text=t, start=start + step * i, end=start + step * (i + 1)) for i, t in enumerate(tokens))
+        return first, len(words) - 1
+
+    clock = 0.0
+    for line in edit.lines:
+        spoken = old_words[line.first:line.last + 1]
+        text = " ".join(w.text for w in spoken)
+        say = re.sub(r"\s+", " ", says.get(line.id, "")).strip()[:600]
+        if line.id in removed:
+            changed = True
+        elif say and say != text:
+            line.first, line.last = speak(say, clock, len(say.split()) * 0.3)
+            line.zoom_word, line.hits, changed = -1, [], True
+            if line.card is not None:
+                line.card.voiceover = say
+            clock = words[-1].end + 0.25
+            lines.append(line)
+        else:
+            shift, by = len(words) - line.first, clock - spoken[0].start
+            words.extend(w.model_copy(update={"start": w.start + by, "end": w.end + by}) for w in spoken)
+            line.first, line.last = line.first + shift, line.last + shift
+            line.zoom_word = line.zoom_word + shift if line.zoom_word >= 0 else -1
+            for hit in line.hits:
+                hit.word += shift
+            clock = words[-1].end + 0.25
+            lines.append(line)
+        for item in new_lines:
+            said = re.sub(r"\s+", " ", str(item.get("say") or "")).strip()[:600]
+            if item.get("after") != line.id or not said:
+                continue
+            first, last = speak(said, clock, len(said.split()) * 0.3)
+            clock = words[-1].end + 0.25
+            card = make_card(said, 0)
+            if item.get("headline"):
+                card = _new_card(card, {"headline": str(item["headline"]), "kind": "point"})
+            before = line.card
+            speaker = item.get("speaker")
+            card.speaker = speaker if isinstance(speaker, int) and speaker >= 0 else (before.speaker if before else 0)
+            card.name = next((ln.card.name for ln in edit.lines if ln.card and ln.card.speaker == card.speaker), "")
+            if not card.name and before:  # nobody by that number is in the video
+                card.speaker, card.name = before.speaker, before.name
+            lines.append(Line(first=first, last=last, layout=line.layout, card=card))
+            changed = True
+    if changed and lines:
+        edit.words, edit.lines = words, lines
+    return changed and bool(lines)
+
+
+def _same_words(a: str, b: str) -> float:
+    """How much of a line is still the same, 0 to 1."""
+    return SequenceMatcher(None, [_bare(w) for w in a.split()], [_bare(w) for w in b.split()]).ratio()
+
+
+def set_script(edit: Edit, items: list[dict]) -> bool:
+    """The whole script as the creator wrote it: [{"id", "say", "speaker"}] in order. Lines may be new (no id), changed, moved,
+    repeated or left out. Times are placeholders until the voice is recorded again. True when what is said, or by whom, changed."""
+    old = {ln.id: ln for ln in edit.lines}
+    names = {ln.card.speaker: ln.card.name for ln in reversed(edit.lines) if ln.card}
+    before = [(line_text(edit.words, ln), ln.card.speaker if ln.card else 0) for ln in edit.lines]
+    words: list[Word] = []
+    lines: list[Line] = []
+    clock = 0.0
+    layout = edit.lines[0].layout if edit.lines else "explainer"
+    for item in items:
+        say = re.sub(r"\s+", " ", str(item.get("say") or "")).strip()[:600]
+        if not say:
+            continue
+        was = old.get(str(item.get("id") or ""))
+        text = line_text(edit.words, was) if was else ""
+        first = len(words)
+        line = was.model_copy(deep=True) if was else Line(first=0, last=0, layout=layout)
+        if was and any(ln.id == was.id for ln in lines):  # the same line said twice
+            line.id = Line(first=0, last=0).id
+        if was and say == text:
+            shift, by = first - was.first, clock - edit.words[was.first].start
+            words += [w.model_copy(update={"start": w.start + by, "end": w.end + by}) for w in edit.words[was.first:was.last + 1]]
+            line.zoom_word = was.zoom_word + shift if was.zoom_word >= 0 else -1
+            for hit in line.hits:
+                hit.word = hit.word + shift if hit.word >= 0 else -1
+        else:
+            words += [Word(text=t, start=clock + 0.3 * i, end=clock + 0.3 * (i + 1)) for i, t in enumerate(say.split())]
+            line.zoom_word, line.hits = -1, []
+            if line.card is None or _same_words(text, say) < 0.6:  # other words need other words on screen; a small fix keeps them
+                kind = line.card.kind if line.card else "point"
+                line.card = make_card(say, 1, hook=kind == "hook")
+                if kind == "cta" and line.card.kind == "point":
+                    line.card.kind = "cta"
+            line.card.voiceover = say
+        line.first, line.last = first, len(words) - 1
+        speaker = item.get("speaker")
+        speaker = speaker if isinstance(speaker, int) and speaker >= 0 else was.card.speaker if was and was.card else 0
+        if line.card is None:
+            line.card = make_card(say, 1)
+        line.card.speaker, line.card.name = speaker, names.get(speaker, "")
+        clock = words[-1].end + 0.25
+        lines.append(line)
+    if not lines:
+        raise ValueError("The script needs at least one line")
+    edit.words, edit.lines = words, lines
+    return before != [(line_text(words, ln), ln.card.speaker) for ln in lines]
+
+
+def check_lines(edit: Edit) -> None:
+    """Lines cover the words in order, without gaps or overlaps."""
+    at = 0
+    for line in edit.lines:
+        if line.first != at or line.last < line.first:
+            raise ValueError("The lines no longer match the words. Reload the video and try again.")
+        at = line.last + 1
+    if at != len(edit.words):
+        raise ValueError("The lines no longer match the words. Reload the video and try again.")
+    if len({ln.id for ln in edit.lines}) != len(edit.lines):
+        raise ValueError("Two lines have the same id")
+
+
+def apply_patch(edit: Edit, patch: dict, assets: list[Asset], *, rewrite: bool = False) -> list[str]:
+    """Apply a model's (or a rule's) changes and return what is really different afterwards."""
     settings = patch.get("settings") or {}
     data = edit.model_dump()
-    for key in ("grade", "caption", "caption_words", "accent", "music_volume", "sfx", "max_pause", "cut_fillers"):
+    for key in ("grade", "caption", "caption_words", "caption_place", "caption_size", "accent", "music_volume", "sfx", "max_pause", "cut_fillers"):
         if key in settings:
             data[key] = settings[key]
-            changed.append(key)
     if settings.get("music") == "":
         data["music"] = ""
-        changed.append("music")
     new = Edit.model_validate(data)
     by_id = {ln.id: ln for ln in new.lines}
     ids = {a.id for a in assets}
@@ -550,13 +700,15 @@ def apply_patch(edit: Edit, patch: dict, assets: list[Asset]) -> list[str]:
             line.layout = item["layout"]
         if item.get("camera") in CAMERAS:
             line.camera = item["camera"]
+        if item.get("mood") in MOODS:
+            line.mood = item["mood"]
         if item.get("broll") in ids:
             line.broll = item["broll"]
         if isinstance(item.get("zoom_word"), int):
             line.zoom_word = item["zoom_word"]
         if isinstance(item.get("card"), dict) and item["card"].get("headline"):
             try:
-                line.card = Scene.model_validate({"voiceover": "", **item["card"]})
+                line.card = _new_card(line.card, item["card"])
             except Exception:  # noqa: BLE001
                 pass
         if line.layout in ("broll", "pip") and not line.broll:
@@ -565,15 +717,27 @@ def apply_patch(edit: Edit, patch: dict, assets: list[Asset]) -> list[str]:
                 line.broll = pool[sum(1 for ln in new.lines if ln.broll) % len(pool)]
         if line.layout in ("popin", "split", "pip", "explainer") and line.card is None:
             line.card = make_card(line_text(new.words, line), 0)
-        changed.append(f"line {new.lines.index(line) + 1}")
     for i in patch.get("cut_words") or []:
         if isinstance(i, int) and 0 <= i < len(new.words):
             new.words[i].cut = True
-            changed.append("cuts")
     for i in patch.get("restore_words") or []:
         if isinstance(i, int) and 0 <= i < len(new.words):
             new.words[i].cut = False
-            changed.append("cuts")
+    if rewrite:  # after the cuts, whose numbers are the old words'
+        items = [i for i in patch.get("lines") or [] if isinstance(i, dict)]
+        rewrite_lines(new, {str(i.get("id")): str(i["say"]) for i in items if i.get("say")},
+                      [i for i in patch.get("new_lines") or [] if isinstance(i, dict)],
+                      {str(i) for i in patch.get("remove_lines") or []})
+    before = {ln.id: (ln.model_dump(exclude={"first", "last", "zoom_word", "hits", "card"}), ln.zoom_word - ln.first if ln.zoom_word >= 0 else -1,
+                      ln.card.model_dump(exclude={"voiceover"}) if ln.card else None, line_text(edit.words, ln)) for ln in edit.lines}
+    changed = [f"line {n}" for n, ln in enumerate(new.lines, 1)
+               if before.get(ln.id) != (ln.model_dump(exclude={"first", "last", "zoom_word", "hits", "card"}), ln.zoom_word - ln.first if ln.zoom_word >= 0 else -1,
+                                        ln.card.model_dump(exclude={"voiceover"}) if ln.card else None, line_text(new.words, ln))]
+    changed += [f"line {n} removed" for n, ln in enumerate(edit.lines, 1) if ln.id not in {x.id for x in new.lines}]
+    if [w.text for w in new.words] == [w.text for w in edit.words] and [w.cut for w in new.words] != [w.cut for w in edit.words]:
+        changed.append("cuts")
+    changed += [k for k in ("grade", "caption", "caption_words", "caption_place", "caption_size", "accent", "music", "music_volume", "sfx", "max_pause", "cut_fillers")
+                if getattr(new, k) != getattr(edit, k)]
     for field_name in Edit.model_fields:
         setattr(edit, field_name, getattr(new, field_name))
     return sorted(set(changed), key=lambda c: (c.startswith("line"), len(c), c))
@@ -602,6 +766,12 @@ def _rule_patch(edit: Edit, note: str) -> dict:
             s["grade"] = grade
     if m := re.search(r"#([0-9a-f]{6})\b", text):
         s["accent"] = f"#{m[1]}"
+    if m := re.search(r"captions? (?:at|to|on|in)?\s*(?:the )?(top|middle|bottom)", text):
+        s["caption_place"] = m[1]
+    if re.search(r"(bigger|larger) captions?|captions? (bigger|larger)", text):
+        s["caption_size"] = min(round(edit.caption_size + 0.15, 2), 1.4)
+    if re.search(r"smaller captions?|captions? smaller", text):
+        s["caption_size"] = max(round(edit.caption_size - 0.15, 2), 0.7)
     if re.search(r"music (louder|up)", text):
         s["music_volume"] = min(edit.music_volume + 0.08, 0.5)
     if re.search(r"music (quieter|softer|down|lower)", text):
@@ -625,21 +795,31 @@ def _rule_patch(edit: Edit, note: str) -> dict:
 
 
 async def apply_note(edit: Edit, note: str, assets: list[Asset], instructions: str = "",
-                     model: str = "") -> tuple[list[str], str]:
-    """Apply a plain-words change. Returns (what changed, summary)."""
+                     model: str = "", *, rewrite: bool = False, characters: bool = False) -> tuple[list[str], str]:
+    """Apply a plain-words change. Returns (what changed, summary). `rewrite`: Elio voices the script, so its words can change."""
     client = llm_mod.llm_client
     summary = ""
     if client.stub:
         patch = _rule_patch(edit, note)
     else:
+        from orchestrator.studio.storyboard import CHARACTER_RULES
+
         user = f"Edit:\n{_compact(edit)}\n\nAssets: {[a.model_dump(include={'id', 'kind', 'name'}) for a in assets]}" \
                f"\n\nRequest: {note}"
-        parsed, _ = await client.chat_json(system=(instructions + "\n\n" if instructions else "") + EDITOR_SPEC,
-                                           user=user, model=model or None, temperature=0.2, role="supervisor",
+        parsed, _ = await client.chat_json(system=(instructions + "\n\n" if instructions else "") + EDITOR_SPEC
+                                           + (REWRITE_SPEC + (f"\n\n{CHARACTER_RULES}" if characters else "") if rewrite else FIXED_SPEC),
+                                           user=user, model=model or None, temperature=0.5 if rewrite else 0.2, role="supervisor",
                                            required_keys=("summary",))
         patch = parsed if isinstance(parsed, dict) else {}
         summary = str(patch.get("summary") or "")[:300]
-    changed = apply_patch(edit, patch, assets)
+    said = {ln.id: line_text(edit.words, ln) for ln in edit.lines}
+    changed = apply_patch(edit, patch, assets, rewrite=rewrite)
+    if not changed and not client.stub:
+        raise ValueError("Nothing changed. " + ("Try naming the line, e.g. \"rewrite line 4 so it ends on a joke\"." if rewrite else
+                         "The words you recorded can be cut but not rewritten. Try e.g. \"line 3 split\" or \"warm grade\"."))
+    new_words = [(n, line_text(edit.words, ln)) for n, ln in enumerate(edit.lines, 1) if said.get(ln.id) != line_text(edit.words, ln)]
+    if new_words:  # say what is really there now, not what the model says it did
+        summary = "; ".join(f"Line {n} now says \u201c{text}\u201d" for n, text in new_words[:3]) + (f"; and {len(new_words) - 3} more" if len(new_words) > 3 else "")
     if not changed:
         raise ValueError("I couldn't turn that into a change. Try e.g. \"line 3 split\", \"warm grade\", "
                          "\"no music\", \"2 words per caption\", or set up an AI model in Settings for free-form edits.")

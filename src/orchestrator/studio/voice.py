@@ -1,6 +1,6 @@
-"""Voiceover per scene and approximate word timings.
+"""Voiceover per scene and word timings.
 
-Providers: "say" (macOS built-in speech, no downloads) and "none" (silent, timed by reading speed).
+Providers: "elevenlabs" (the creator's own account, exact word timings; see elevenlabs.py), "say" (macOS built-in speech, no downloads) and "none" (silent, timed by reading speed).
 Word timings are proportional to word length inside each scene's audio; Whisper alignment can replace this.
 """
 from __future__ import annotations
@@ -38,6 +38,20 @@ def resolve_provider() -> str:
     if choice == "none":
         return "none"
     return "say" if has_say else "none"
+
+
+def engine() -> str:
+    """What reads a new video aloud: ElevenLabs once it is connected, else what this computer has."""
+    local = resolve_provider()
+    if (config.settings.studio_voice or "auto").lower() != "auto":
+        return local
+    try:
+        from orchestrator.studio import elevenlabs
+        from orchestrator.studio.crew import studio_crew
+
+        return "elevenlabs" if studio_crew.active("narrator") and elevenlabs.connected() else local
+    except Exception:  # noqa: BLE001 - no Redis: this computer's voices still work
+        return local
 
 
 def _words(text: str) -> list[str]:
@@ -91,18 +105,154 @@ HINDI_VOICES = ("Lekha", "Kiyara", "Aman")
 OTHER_VOICES = ("Daniel", "Samantha", "Karen", "Rishi", "Moira", "Tessa")
 
 
+def is_hindi(text: str) -> bool:
+    return len(re.findall(r"[\u0900-\u097F]", text)) > len(text) * 0.3
+
+
+def installed(name: str) -> str:
+    """The voice as this Mac lists it ("Rishi" may be "Rishi (English (India))"), or empty when it is not there."""
+    has = available_voices()
+    return name if name in has else next((v for v in sorted(has) if v.startswith(f"{name} (")), "")
+
+
+def character_voices(members: list, hindi: bool, engine: str = "say") -> dict[int, tuple[str, float]]:
+    """The voice and pitch of each character, by speaker number. One that is not installed falls back to another."""
+    if engine == "elevenlabs":
+        return {n: m.say_eleven(hindi) for n, m in enumerate(members)}
+    out: dict[int, tuple[str, float]] = {}
+    for n, member in enumerate(members):
+        name, pitch = member.say(hindi)
+        used = {v for v, _ in out.values()}
+        spare = [v for v in map(installed, HINDI_VOICES if hindi else OTHER_VOICES) if v]
+        out[n] = (installed(name) or next((v for v in spare if v not in used), "") or (spare[0] if spare else pick_voice()[0]), pitch)
+    return out
+
+
+def sample(member, out: Path) -> None:
+    """One short line in a character's voice."""
+    m = member.full()
+    hindi = is_hindi(m.name)
+    name, pitch = character_voices([m], hindi)[0]
+    _say_to_wav(f"नमस्ते, मैं {m.name}. मेरी आवाज़ ऐसी है." if hindi else f"Hi, I'm {m.name}. This is how I sound.", out, name, pick_voice()[1], pitch)
+
+
 def cast(board: Storyboard, first: str) -> dict[int, str]:
     """A voice for each speaker: the narrator's own for the first, clearly different ones for the rest."""
     has = available_voices()
     text = " ".join(s.voiceover for s in board.scenes)
-    hindi = len(re.findall(r"[\u0900-\u097F]", text)) > len(text) * 0.3
+    hindi = is_hindi(text)
     pool = [v for v in (HINDI_VOICES if hindi else (first, *OTHER_VOICES))
             for v in [v if v in has else next((x for x in sorted(has) if x.startswith(f"{v} (")), "")] if v]
     pool = list(dict.fromkeys(pool)) or [first]
     return {n: pool[k % len(pool)] for k, n in enumerate(sorted({s.speaker for s in board.scenes}))}
 
 
-def _say_to_wav(text: str, out: Path, voice_name: str = "", rate: int = 0) -> None:
+# Without characters: the narrator, then clearly different voices for anyone else who speaks.
+ELEVEN_VOICES = ("iP95p4xoKVk53GoZ742B", "cgSgspJ2msm6clMCkdW9", "JBFqnCBsd6RMkjVDRZzb", "FGY2WhTYpPnrIDTdsKH5")
+ELEVEN_HINDI = ("0GX60Gc0c2xLTa6QCDkV", "kY16hiiyqpyKMJo5kD4D", "K24eC7JpUgk8zMtQYrpV", "UjyXWA6lD39dFijK4hDa")
+
+
+ELEVEN_PACE = 1.15  # its natural reading is slower than short videos are; quickened here, at the same pitch
+
+
+def _eleven_cast(board: Storyboard) -> dict[int, tuple[str, float]]:
+    pool = ELEVEN_HINDI if is_hindi(" ".join(s.voiceover for s in board.scenes)) else ELEVEN_VOICES
+    return {n: (f"el:{pool[k % len(pool)]}", 1.0) for k, n in enumerate(sorted({s.speaker for s in board.scenes}))}
+
+
+def read_aloud(board: Storyboard, project: Path, style_id: str = "", *, members: Optional[list] = None, engine: str = "say",
+               **pace: float) -> tuple[str, list[SceneTiming], float, str]:
+    """Record a video with `engine`. When ElevenLabs can't, all of it is read by this computer instead, so one
+    video never mixes the two; the last value says why. Returns (provider, timings, seconds, note)."""
+    hindi = is_hindi(" ".join(s.voiceover for s in board.scenes))
+    if engine == "elevenlabs":
+        from orchestrator.studio.elevenlabs import ElevenLabsError
+
+        voices = character_voices(members, hindi, engine) if members else _eleven_cast(board)
+        try:
+            return (*_synthesize_eleven(board, project, voices, **pace), "")
+        except ElevenLabsError as exc:
+            if resolve_provider() == "none":
+                raise
+            note = f"{exc} This video uses the Mac's voices for now."
+    else:
+        note = ""
+    voices = character_voices(members, hindi) if members else None
+    return (*synthesize(board, project, style_id, voices=voices, **pace), note)
+
+
+def _synthesize_eleven(board: Storyboard, project: Path, voices: dict[int, tuple[str, float]], *, pad: float = SCENE_PAD_SEC,
+                       shortest: float = MIN_SCENE_SEC) -> tuple[str, list[SceneTiming], float]:
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    from orchestrator.studio import elevenlabs
+
+    said = [_words(s.voiceover or s.headline) for s in board.scenes]
+    who = [voices.get(s.speaker) or next(iter(voices.values())) for s in board.scenes]
+    lines = [(" ".join(w), v.removeprefix("el:")) for w, (v, _) in zip(said, who)]
+    with ThreadPoolExecutor(1) as pool:  # callers may already be inside an event loop
+        takes = pool.submit(asyncio.run, elevenlabs.read(lines, board.title)).result()
+    audio_dir = project / "audio"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    clips, timings, cursor = [], [], 0.0
+    for index, (words, (_, pitch), (sound, times)) in enumerate(zip(said, who, takes)):
+        clip = audio_dir / f"scene_{index:02d}.wav"
+        speech = 0.0
+        if sound is None:
+            with wave.open(str(clip), "wb") as f:
+                f.setnchannels(1), f.setsampwidth(2), f.setframerate(SAMPLE_RATE)
+        else:
+            _convert(sound, clip, pitch, ELEVEN_PACE)
+            times = [{**t, "start": t["start"] / ELEVEN_PACE, "end": t["end"] / ELEVEN_PACE} for t in times]
+            speech = _wav_seconds(clip)
+        duration = round(max(shortest, speech + pad), 3)
+        timings.append(SceneTiming(start=round(cursor, 3), duration=duration, words=_match(words, times, cursor + 0.1, speech)))
+        clips.append(clip)
+        cursor += duration
+    joined = audio_dir / "voice.joined.wav"
+    _concat_with_padding(clips, timings, joined)
+    _ffmpeg(joined, audio_dir / "voice.wav", f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample={SAMPLE_RATE}")  # as loud as other short videos
+    for clip in (*clips, joined):
+        clip.unlink(missing_ok=True)
+    return "elevenlabs", timings, round(cursor, 3)
+
+
+def _match(words: list[str], times: list[dict], start: float, speech: float) -> list[tuple[str, float, float]]:
+    """Give the script's words the times they were really said. Words split differently share the time between their
+    neighbours."""
+    from difflib import SequenceMatcher
+
+    def norm(w: str) -> str:
+        return re.sub(r"[^\w\u0900-\u097F]", "", w).lower()
+
+    if not times or not words:
+        return _word_times(words, start, speech)
+    if len(times) == len(words):
+        return [(w, round(start + t["start"], 3), round(start + t["end"], 3)) for w, t in zip(words, times)]
+    out: list[tuple[str, float, float]] = []
+    for tag, a, b, c, d in SequenceMatcher(None, [norm(w) for w in words], [norm(t["text"]) for t in times], autojunk=False).get_opcodes():
+        if tag == "equal":
+            out += [(w, round(start + t["start"], 3), round(start + t["end"], 3)) for w, t in zip(words[a:b], times[c:d])]
+        elif b > a:
+            begin = times[c]["start"] if d > c else (times[c - 1]["end"] if c else 0.0)
+            end = times[d - 1]["end"] if d > c else (times[c]["start"] if c < len(times) else max(speech, begin))
+            out += _word_times(words[a:b], start + begin, max(end - begin, 0.01))
+    return out
+
+
+def _convert(src: Path, out: Path, pitch: float = 1.0, pace: float = 1.0) -> None:
+    """Any sound file to the format scenes are joined in, higher or lower and quicker or slower."""
+    tune = f"aresample={SAMPLE_RATE}" + (f",asetrate={round(SAMPLE_RATE * pitch)},aresample={SAMPLE_RATE},atempo={1 / pitch:.4f}" if abs(pitch - 1) > 0.005 else "") + f",atempo={pace}"
+    _ffmpeg(src, out, tune)
+
+
+def _ffmpeg(src: Path, out: Path, tune: str) -> None:
+    subprocess.run([config.settings.hyperframes_ffmpeg_path or "ffmpeg", "-v", "error", "-y", "-i", str(src), "-af", tune, "-ac", "1",
+                    "-c:a", "pcm_s16le", str(out)], check=True, capture_output=True, timeout=120)
+
+
+def _say_to_wav(text: str, out: Path, voice_name: str = "", rate: int = 0, pitch: float = 1.0) -> None:
     aiff = out.with_suffix(".aiff")
     s = config.settings
     subprocess.run(["say", "-v", voice_name or s.studio_say_voice, "-r", str(rate or s.studio_say_rate),
@@ -111,6 +261,12 @@ def _say_to_wav(text: str, out: Path, voice_name: str = "", rate: int = 0) -> No
     subprocess.run(["afconvert", "-f", "WAVE", "-d", f"LEI16@{SAMPLE_RATE}", "-c", "1", str(aiff), str(out)],
                    check=True, capture_output=True, timeout=120)
     aiff.unlink(missing_ok=True)
+    if abs(pitch - 1) > 0.005 and shutil.which("ffmpeg"):
+        plain = out.with_suffix(".plain.wav")
+        out.replace(plain)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(plain), "-af", f"asetrate={round(SAMPLE_RATE * pitch)},aresample={SAMPLE_RATE},atempo={1 / pitch:.4f}",
+                        "-ac", "1", "-c:a", "pcm_s16le", str(out)], check=True, capture_output=True, timeout=120)
+        plain.unlink(missing_ok=True)
 
 
 def _wav_seconds(path: Path) -> float:
@@ -131,11 +287,12 @@ def _word_times(words: list[str], start: float, speech: float) -> list[tuple[str
 
 
 def synthesize(board: Storyboard, project: Path, style_id: str = "", *, pad: float = SCENE_PAD_SEC,
-               shortest: float = MIN_SCENE_SEC) -> tuple[str, list[SceneTiming], float]:
+               shortest: float = MIN_SCENE_SEC, voices: dict[int, tuple[str, float]] | None = None) -> tuple[str, list[SceneTiming], float]:
     """Write audio/voice.wav (if voiced) and return (provider, timings, total seconds)."""
     provider = resolve_provider()
     voice_name, rate = pick_voice(style_id) if provider == "say" else ("", 0)
-    voices = cast(board, voice_name) if provider == "say" else {}
+    if voices is None:
+        voices = {n: (v, 1.0) for n, v in cast(board, voice_name).items()} if provider == "say" else {}
     audio_dir = project / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
     timings: list[SceneTiming] = []
@@ -145,7 +302,8 @@ def synthesize(board: Storyboard, project: Path, style_id: str = "", *, pad: flo
         words = _words(scene.voiceover or scene.headline)
         if provider == "say":
             clip = audio_dir / f"scene_{index:02d}.wav"
-            _say_to_wav(" ".join(words), clip, voices.get(scene.speaker, voice_name), rate)
+            name, pitch = voices.get(scene.speaker) or next(iter(voices.values()), (voice_name, 1.0))
+            _say_to_wav(" ".join(words), clip, name, rate, pitch)
             speech = _wav_seconds(clip)
             clips.append(clip)
         else:

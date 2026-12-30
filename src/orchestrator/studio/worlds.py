@@ -8,12 +8,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from orchestrator.studio import worlds2d, worlds3d
+from orchestrator.studio import worlds2d, worlds3d, worlds_motion
 from orchestrator.studio.acting import Beat, Page, parse_script
 from orchestrator.studio.blocks.base import esc
 from orchestrator.studio.schemas import Reel, Scene, Storyboard
 
-WORLDS: dict[str, dict[str, Any]] = {wid: {"group": "story", **w} for wid, w in {**worlds3d.WORLDS, **worlds2d.WORLDS}.items()}
+WORLDS: dict[str, dict[str, Any]] = {wid: {"group": "story", **w} for wid, w in {**worlds3d.WORLDS, **worlds2d.WORLDS, **worlds_motion.WORLDS}.items()}
 
 
 def script_board(script: str) -> Storyboard:
@@ -44,7 +44,8 @@ def beats_of(reel: Reel, tl) -> list[Beat]:
         image = by_id.get(line.broll)
         beats.append(Beat(start=span[0], end=span[1], words=words, speaker=card.speaker, name=card.name, kind=card.kind,
                           headline=card.headline, highlight=card.highlight, items=list(card.items), stat=card.stat, kicker=card.kicker,
-                          image=image.path if image else "", image_kind=image.kind if image else ""))
+                          image=image.path if image else "", image_kind=image.kind if image else "",
+                          image_start=line.broll_start if image else 0.0, image_secs=image.duration if image else 0.0, mood=line.mood))
     for a, b in zip(beats, beats[1:]):
         a.end = b.start
     if beats:
@@ -56,14 +57,22 @@ def build_world_html(reel: Reel, world_id: str, *, source_duration: float, previ
     from orchestrator.studio import footage
     from orchestrator.studio.edit import build_timeline
     from orchestrator.studio.media import SFX
+    from orchestrator.studio.music import tags as music_tags
 
     edit = reel.edit
     tl = build_timeline(edit, source_duration)
     if tl.total <= 0:
         raise ValueError("Everything is cut. Restore some words in Trim.")
     beats = beats_of(reel, tl)
-    module = worlds2d if world_id in worlds2d.WORLDS else worlds3d
-    page = module.build(world_id, beats, tl.total, accent=edit.accent, captions=edit.caption != "none")
+    module = next(m for m in (worlds2d, worlds_motion, worlds3d) if world_id in m.WORLDS)
+    more = {"cast": reel.cast} if "cast" in WORLDS[world_id] else {}
+    page = module.build(world_id, beats, tl.total, accent=edit.accent, captions=edit.caption != "none", **more)
+
+    low = edit.caption_place == "bottom"  # any higher would cover the drawn faces and cards
+    if low or edit.caption_size != 1:  # the drawn worlds read this in kit.js, the 3D ones are styled
+        y = footage.CAPTION_Y["bottom"] if low else 0
+        page.script = f"window.__cap = {{ y: {y + 90 if y else 0}, k: {edit.caption_size:g} }};\n" + page.script
+        page.css += (f" .w3cap {{ top: {y - 30}px; }}" if y else "") + f" .w3cap p {{ font-size: {92 * edit.caption_size:.0f}px; }}"
 
     by_id = {a.id: a for a in reel.assets}
     audio: list[str] = []
@@ -81,10 +90,7 @@ def build_world_html(reel: Reel, world_id: str, *, source_duration: float, previ
                              f'data-duration="{SFX[name][1]:.3f}" data-volume="0.2" data-track-index="21"></audio>')
                 n, last = n + 1, beat.start
     music = by_id.get(edit.music)
-    if music is not None and edit.music_volume > 0:
-        length = min(tl.total, music.duration or tl.total)
-        audio.append(f'<audio id="music" src="{esc(music.path)}" data-start="0" data-duration="{length:.3f}" '
-                     f'data-volume="{edit.music_volume:.2f}" data-fade-out="{min(1.0, length / 4):.2f}" data-track-index="22"></audio>')
+    audio.append(music_tags(music, tl.total, edit.music_volume, 22))
     return wrap_page(page, tl.total, title=reel.prompt[:80], extra="".join(audio), after=footage.PREVIEW_SHIM if preview else ""), tl
 
 

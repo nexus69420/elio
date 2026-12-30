@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import icons
 from .acting import Beat, Page
+from .cast import Member, seats
 
 THREE_SRC = "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"  # the last release line with a classic build
 FONT = "'Avenir Next Heavy','Kohinoor Devanagari Bold',Montserrat,sans-serif"
@@ -20,9 +21,17 @@ FONTS = ["Avenir Next Heavy", "Kohinoor Devanagari Bold"]
 WIDTH, HEIGHT = 1080, 1920
 
 WORLDS: dict[str, dict] = {
+    # ---- the 3D cast can be in either of these (cast.py)
+    "desk-pet": {
+        "name": "Desk Pet", "tagline": "A tiny talking pet that lives on your desk",
+        "description": "A small character stands among the mugs and pencils of a sunny desk and says it straight to camera, or argues about it with a friend. The computer behind them shows your facts and pictures.",
+        "sample_prompt": "", "bg": "#cfe3da", "accent": "#ff8a4c", "caption": "#ffd23f", "speakers": 2,
+        "group": "cast3d", "art": "3d", "cast": ["dabbu"], "fits": ["Relatable jokes", "Tech and work life", "Quick tips"],
+    },
     "night-desk": {
-        "name": "Night Desk Duo", "tagline": "Two clay friends explain it after dark",
-        "description": "Nila and Momo talk at a warm desk while the big screen behind them shows your facts, lists and pictures.",
+        "name": "Night Desk", "tagline": "Clay friends explain it after dark",
+        "description": "Your characters talk at a warm desk while the big screen behind them shows your facts, lists and pictures.",
+        "group": "cast3d", "art": "3d", "cast": ["nila", "momo"], "least": 2, "fits": ["Explainers", "Facts and lists", "Friendly debates"],
         "sample_prompt": (
             "Nila: You check your phone 96 times a day. Momo: That cannot be right. "
             "Nila: It is. That is once every ten minutes. Momo: So what do we do?\n"
@@ -44,6 +53,15 @@ WORLDS: dict[str, dict] = {
         "sample_prompt": "", "bg": "#141a3c", "accent": "#ffd23f", "speakers": 3,
     },
 }
+WORLDS["desk-pet"]["sample_prompt"] = (
+    "I live on your desk, and I have seen things. "
+    "You opened 47 tabs today. You read two of them. "
+    "You said five more minutes at 9 pm. It is now 1 am. "
+    "Your coffee has been cold since lunch. I checked. "
+    "So here is the deal. Close the tabs, drink some water, and go to bed. "
+    "The work will still be here tomorrow. Sadly, so will I. "
+    "Follow me. I have nowhere else to be."
+)
 WORLDS["night-desk"]["sample_prompt"] = (
     "Nila: You check your phone 96 times a day.\n"
     "Momo: No way. That is not me.\n"
@@ -149,6 +167,8 @@ def mouth(words: list[tuple[str, float, float]]) -> list[tuple[float, str]]:
 
 
 def _mood(beat: Beat) -> str:
+    if beat.mood:
+        return {"excited": "happy", "curious": "ask", "worried": "worry"}.get(beat.mood, beat.mood)
     for word in beat.words:
         if (m := _MOOD.get(_bare(word[0]))):
             return m
@@ -168,7 +188,8 @@ def _emphasis(beat: Beat) -> list[float]:
 
 # ---------------------------------------------------------------- directing
 _CROWD = set("everyone everybody nobody people town crowd friends world log sab duniya लोग सब दुनिया".split())
-_LONGEST = {"night-desk": 2.6, "ink-room": 2.3, "block-town": 1.45, "dilemma": 2.5}
+DESKS = ("desk-pet", "night-desk")  # where the 3D cast is
+_LONGEST = {"desk-pet": 2.4, "night-desk": 2.6, "ink-room": 2.3, "block-town": 1.45, "dilemma": 2.5}
 
 
 def _pieces(beat: Beat, most: float) -> list[tuple[float, float]]:
@@ -187,12 +208,15 @@ def _has_fact(beat: Beat) -> bool:
     return bool(beat.stat or beat.items or beat.image or beat.kind in ("stat", "list"))
 
 
-def _shots(world: str, beats: list[Beat], total: float, props: list[dict]) -> list[dict]:
+def _shots(world: str, beats: list[Beat], total: float, props: list[dict], count: int = 2) -> list[dict]:
     talk = {
+        "desk-pet": ["close", "low", "wide", "tight"] if count == 1 else ["close", "over", "two", "low"],
         "night-desk": ["close", "over", "tight", "two"], "ink-room": ["mid", "close", "wide"],
         "block-town": ["crash", "street", "low", "crowd", "crash", "wide", "low", "top"], "dilemma": ["close", "over", "tight", "two"],
     }[world]
-    fact = {"night-desk": "screen", "ink-room": "board", "block-town": "sign", "dilemma": "screen"}[world]
+    if world == "night-desk" and count == 1:
+        talk = ["close", "tight", "two"]
+    fact = {"desk-pet": "screen", "night-desk": "screen", "ink-room": "board", "block-town": "sign", "dilemma": "screen"}[world]
     out: list[dict] = []
     turn, before = 0, ""
     for n, beat in enumerate(beats):
@@ -202,7 +226,7 @@ def _shots(world: str, beats: list[Beat], total: float, props: list[dict]) -> li
             if beat.image and i == 0:  # a picture the creator added is always seen, whichever line it is on
                 cam = fact
             elif n == 0 and i == 0:
-                cam = {"ink-room": "wide", "block-town": "street"}.get(world, "two")
+                cam = {"ink-room": "wide", "block-town": "street", "desk-pet": "wide" if count == 1 else "two"}.get(world, "two")
             elif facts and i == (1 if beat.items and world != "ink-room" and beat.duration > 4 else 0) and before != fact:
                 cam = fact
             elif world == "block-town" and before != "crowd" and _CROWD & {_bare(w[0]) for w in beat.words if s <= w[1] < e}:
@@ -224,7 +248,7 @@ def _shots(world: str, beats: list[Beat], total: float, props: list[dict]) -> li
             before = cam
     if len(out) > 1:
         if not (beats[-1].image and out[-1]["cam"] == fact):
-            out[-1]["cam"] = {"ink-room": "wide", "block-town": "crowd"}.get(world, "two")
+            out[-1]["cam"] = {"ink-room": "wide", "block-town": "crowd", "desk-pet": "close" if count == 1 else "two"}.get(world, "two")
         out[-1]["last"] = True
     for a, b in zip(out, out[1:]):
         a["e"] = b["s"]
@@ -234,15 +258,17 @@ def _shots(world: str, beats: list[Beat], total: float, props: list[dict]) -> li
 
 def _acts(world: str, beats: list[Beat], shots: list[dict], count: int, total: float, props: list[dict]) -> list[dict]:
     """What each actor does: mouth, mood, gaze, gesture and blinks as [time, value] keys."""
-    stand = "hip" if world == "ink-room" else "stand" if world == "block-town" else "rest"
+    stand = "hip" if world == "ink-room" else "stand" if world in ("block-town", "desk-pet") else "rest"
     talk = {"calm": ["half", "open", "point"], "ask": ["shrug", "half"], "happy": ["open", "show", "wave"], "worry": ["hold", "half"], "cross": ["stop", "fist"], "wow": ["open", "panic"]}
     if world == "block-town":
         talk = {"calm": ["pointS", "halfS", "open"], "ask": ["shrug", "halfS"], "happy": ["cheer", "open"], "worry": ["panic", "hip"], "cross": ["hip", "pointS"], "wow": ["panic", "cheer"]}
+    if world == "desk-pet":  # on their feet, so no gesture leans on a table
+        talk = {"calm": ["halfS", "open", "pointS"], "ask": ["shrug", "halfS"], "happy": ["cheer", "open"], "worry": ["hold", "panic"], "cross": ["hip", "pointS"], "wow": ["panic", "open"]}
     if world == "dilemma":
         talk["wow"], talk["happy"] = ["open", "shrug"], ["open", "half"]
     acts = []
     for me in range(count):
-        mood, gaze, gest, stress, said = [(0.0, "calm")], [(0.0, "cam" if me == 0 or world == "night-desk" else "a0")], [(0.0, stand)], [], []
+        mood, gaze, gest, stress, said = [(0.0, "calm")], [(0.0, "cam" if me == 0 or world in DESKS else "a0")], [(0.0, stand)], [], []
         for n, beat in enumerate(beats):
             t0, hits, m = beat.start, _emphasis(beat), _mood(beat)
             other = 1 - me if count == 2 else (beats[n - 1].speaker if n and beats[n - 1].speaker != me else (me + 1) % count)
@@ -253,7 +279,7 @@ def _acts(world: str, beats: list[Beat], shots: list[dict], count: int, total: f
                 mood.append((t0, m))
                 options = talk[m]
                 for i, hit in enumerate(hits):
-                    move = "show" if facts and i == 0 and world == "night-desk" else "wave" if beat.kind == "cta" and i == 0 and world != "block-town" else options[(n + i) % len(options)]
+                    move = "show" if facts and i == 0 and world == "night-desk" else "cheer" if beat.kind == "cta" and i == 0 and world == "desk-pet" else "wave" if beat.kind == "cta" and i == 0 and world != "block-town" else options[(n + i) % len(options)]
                     gest.append((max(t0, hit - 0.16), move))
                 if beat.end - hits[-1] > 1.3 if hits else True:
                     gest.append((beat.end - 0.35, stand))
@@ -263,12 +289,12 @@ def _acts(world: str, beats: list[Beat], shots: list[dict], count: int, total: f
                     gaze.append((t0 + min(0.5, beat.duration * 0.3), "screen"))
                     gaze.append((t0 + beat.duration * 0.62, "cam"))
                 elif not alone and beat.duration > 1.6:
-                    gaze.append((t0 + beat.duration * 0.55, "down" if m == "worry" else "cam" if world == "night-desk" else "up" if m == "ask" else "side"))
+                    gaze.append((t0 + beat.duration * 0.55, "down" if m == "worry" else "cam" if world in DESKS else "up" if m == "ask" else "side"))
                     gaze.append((t0 + beat.duration * 0.55 + 0.5, f"a{other}"))
             else:
                 gaze.append((t0 + 0.14 + 0.05 * me, f"a{beat.speaker}"))
-                gest.append((t0 + 0.2, "rest" if world == "night-desk" else stand))
-                if facts and world == "night-desk":
+                gest.append((t0 + 0.2, stand))
+                if facts and world in DESKS:
                     gaze.append((t0 + min(0.7, beat.duration * 0.4), "screen"))
                 react = {"wow": "wow", "worry": "worry", "cross": "worry", "ask": "ask", "happy": "happy"}.get(m, "calm")
                 mood.append((t0 + 0.25, react))
@@ -276,7 +302,7 @@ def _acts(world: str, beats: list[Beat], shots: list[dict], count: int, total: f
                     big = max(beat.words, key=lambda w: _weight(w[0]))[1]
                     mood.append((max(big + 0.18, t0 + 0.3), "wow" if facts or m == "wow" else react if react != "calm" else "sly" if n % 2 else "ask"))
                     if n % 2 == 0 and world != "dilemma":
-                        gest.append((max(big + 0.2, t0 + 0.3), "think" if m in ("calm", "ask") and world != "block-town" else "shrug"))
+                        gest.append((max(big + 0.2, t0 + 0.3), "think" if m in ("calm", "ask") and world not in ("block-town", "desk-pet") else "shrug"))
         if world == "ink-room":
             for k, prop in enumerate(props):  # look at what lands, then back
                 if prop["at"] > 0.01:
@@ -497,7 +523,7 @@ def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def direct(world_id: str, beats: list[Beat], total: float, accent: str = "") -> dict:
+def direct(world_id: str, beats: list[Beat], total: float, accent: str = "", cast: list[Member] | None = None) -> dict:
     """The whole performance as data: shots, acting, props and what the screen says."""
     world = WORLDS[world_id]
     beats = [b for b in beats if b.words] or [Beat(0, max(total, 1), [("…", 0, max(total, 1))])]
@@ -505,24 +531,44 @@ def direct(world_id: str, beats: list[Beat], total: float, accent: str = "") -> 
     for b in beats:
         names.setdefault(b.speaker, b.name)
     voices = max(names) + 1
-    count = {"night-desk": 2, "ink-room": 1, "block-town": min(max(voices, 1), 3), "dilemma": min(max(voices, 2), 3)}[world_id]
-    beats = [Beat(**{**b.__dict__, "speaker": b.speaker % count}) for b in beats]
+    people = seats(world, beats, cast or []) if world_id in DESKS else []
+    count = len(people) or {"ink-room": 1, "block-town": min(max(voices, 1), 3), "dilemma": min(max(voices, 2), 3)}[world_id]
+    if people:  # like their voices: a line from someone there is no room for goes to the first character
+        beats = [Beat(**{**b.__dict__, "speaker": b.speaker if b.speaker < count else 0}) for b in beats]
+    beats = [Beat(**{**b.__dict__, "speaker": b.speaker % count, "name": people[b.speaker].name if people else b.name}) for b in beats]
     props = _props(beats) if world_id == "ink-room" else []
-    shots = _shots(world_id, beats, total, props)
+    shots = _shots(world_id, beats, total, props, count)
     return {
         "world": world_id, "total": round(total, 3), "hot": accent or world["accent"], "shots": shots, "props": props,
-        "beats": [{"s": round(b.start, 3), "mood": _mood(b), "image": b.image, "imageKind": b.image_kind, "board": _board(b, n == 0)} for n, b in enumerate(beats)],
+        "beats": [{"s": round(b.start, 3), "mood": _mood(b), "image": b.image, "imageKind": b.image_kind, "from": b.image_start, "board": _board(b, n == 0)} for n, b in enumerate(beats)],
         "acts": _acts(world_id, beats, shots, count, total, props),
-        "cast": cast_for([names.get(i, "") for i in range(voices)][:3], count) if world_id == "dilemma" else [],
+        "cast": [wear(m) for m in people] or (cast_for([names.get(i, "") for i in range(voices)][:3], count) if world_id == "dilemma" else []),
         "set": pick_set(" ".join(b.text for b in beats)) if world_id == "dilemma" else "",
     }
 
 
-def build(world_id: str, beats: list[Beat], total: float, *, accent: str = "", captions: bool = True) -> Page:
-    data = direct(world_id, beats, total, accent)
+def wear(member: Member) -> dict[str, str]:
+    m = member.full()
+    return {"character": m.character, "outfit": m.outfit, "color": m.color}
+
+
+def portraits() -> str:
+    """The page that draws the 3D cast for the pickers. One page draws every card, since a browser allows few 3D canvases."""
+    words = [(w, 0.3 + n * 0.32, 0.58 + n * 0.32) for n, w in enumerate("Hello there, this is how I look and talk.".split())]
+    home = Path(__file__).with_name("world_js")
+    code = "\n".join((home / name).read_text(encoding="utf-8") for name in ("kit.js", "sets.js", "portrait.js"))
+    return (f'<!doctype html><meta charset=utf-8><script src="{THREE_SRC}"></script><body><script>(() => {{\nconst FONT = {_json(FONT)};\n'
+            f'const SAID = {_json(mouth(words))};\n{code}\n}})();</script></body>')
+
+
+def build(world_id: str, beats: list[Beat], total: float, *, accent: str = "", captions: bool = True, cast: list[Member] | None = None) -> Page:
+    data = direct(world_id, beats, total, accent, cast)
     said = [b for b in beats if b.words] or [Beat(0, max(total, 1), [("…", 0, max(total, 1))])]
     if not re.fullmatch(r"#[0-9a-fA-F]{3,8}", data["hot"]):
         data["hot"] = WORLDS[world_id]["accent"]
+    if world_id in DESKS:  # captions carry the name the character has now
+        people = seats(WORLDS[world_id], said, cast or [])
+        said = [Beat(**{**b.__dict__, "speaker": (k := b.speaker if 0 <= b.speaker < len(people) else 0), "name": people[k].name}) for b in said]
     over, moves = _overlay(world_id, said, total, len(data["acts"]), captions)
     return Page(
         css=f'#root{{--hot:{accent and data["hot"] or WORLDS[world_id].get("caption", data["hot"])};background:{WORLDS[world_id]["bg"]}}}' + _CSS.replace("%FONT%", FONT),

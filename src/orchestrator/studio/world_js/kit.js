@@ -194,6 +194,8 @@ function person(parent, spec) {
   }
   rig.head = group(rig.neck, 0, o.creature ? 0 : o.head.h * 0.86, 0);
   if (o.block) blockHead(rig, o); else roundHead(rig, o);
+  if (o.outfit) extra(rig, o);
+  if (o.feet) [-1, 1].forEach((k) => put(ball(0.27, 22), mat(o.lid), rig.root, k * 0.44, 0.13, 0.16, { s: [1, 0.55, 1.25] }));
   rig.arms = [limbSet(rig, o, -1), limbSet(rig, o, 1)];
   if (o.legs) rig.legs = [-1, 1].map((s) => {
     const l = o.legs, m = mat(l.color), w = l.r || 0.24;
@@ -280,10 +282,54 @@ function hairdo(rig, o) {
   if (o.bindi) { const q = headPoint(V(0, 0.44, 1).normalize(), s); put(ball(0.05, 12), mat("#e0212f"), h, 0, q.y, q.z, { s: [1, 1, 0.5], line: false }); }
   if (o.glasses) rig.eyes.forEach((e) => { const g = group(h, e.g.position.x * 1.04, e.g.position.y, e.g.position.z + o.eye.r * 0.95); g.rotation.y = 0.12 * e.k; put(new T.TorusGeometry(o.eye.r * 1.32, 0.045, 12, 40), mat(o.glasses, { rough: 0.25, coat: 0.8 }), g); put(pill(0.03, 0.62), mat(o.glasses), h, s.w * 0.86 * e.k, e.g.position.y + 0.05, s.d * 0.42, { r: [Math.PI / 2, 0, -0.32 * e.k] }); });
   if (o.glasses) { const z = rig.eyes[0].g.position.z + o.eye.r * 1.02; put(pill(0.035, 0.12), mat(o.glasses), h, 0, rig.eyes[0].g.position.y + 0.06, z, { r: [0, 0, Math.PI / 2] }); }
-  if (o.creature) {
+  if (o.creature && o.creature.kind) KINDS[o.creature.kind](rig, o);
+  else if (o.creature) {
     [-1, 1].forEach((k) => put(new T.ConeGeometry(0.17, 0.46, 24), mat(o.creature.horn), h, 0.5 * k * s.w, s.h * 0.92, 0.05, { r: [0, 0, -0.38 * k] }));
     put(skull({ w: s.w * 0.62, h: s.h * 0.4, d: 0.2, square: 2.2, jaw: 0 }, null, 30, 20), mat(o.creature.belly), h, 0, -s.h * 0.6, s.d * 0.76);
     const r = seeded(9); for (let i = 0; i < 9; i++) { const q = headPoint(V(r() * 2 - 1, 0.35 + r() * 0.6, -0.1 + r() * 0.5).normalize(), s); put(ball(0.06 + r() * 0.06, 12), mat(o.creature.spot), h, q.x, q.y, q.z, { s: [1, 1, 0.4], cast: false }); }
+  }
+}
+
+/* what makes each creature itself: everything that is not a face, arms or feet */
+const KINDS = {
+  box(rig, o) { // an opened parcel: the flaps are the ears, and something is growing inside
+    const h = rig.head, s = o.head, skin = mat(o.skin), c = o.creature;
+    put(roundBox(s.w * 1.62, 0.05, s.d * 1.5, 0.02), mat(c.dark), h, 0, s.h * 0.985, 0, { cast: false });
+    rig.ears = [-1, 1].map((k) => { const g = group(h, k * s.w * 0.9, s.h * 0.93, 0); put(roundBox(0.1, 0.64, s.d * 1.5, 0.045), skin, g, 0, 0.3, 0); put(roundBox(0.03, 0.5, s.d * 1.3, 0.01), mat(c.belly), g, -k * 0.05, 0.3, 0, { cast: false }); return { g, k, rest: 0.62 }; });
+    const back = group(h, 0, s.h * 0.93, -s.d * 0.86); back.rotation.x = -0.42; put(roundBox(s.w * 1.5, 0.5, 0.1, 0.045), skin, back, 0, 0.24, 0);
+    put(roundBox(0.3, 0.36, 0.03, 0.012), mat(c.tape), h, 0, s.h * 0.8, s.d * 0.985, { cast: false });
+    const heart = new T.Shape(); heart.moveTo(0, -0.6); heart.bezierCurveTo(-1.1, 0.1, -0.75, 0.85, 0, 0.35); heart.bezierCurveTo(0.75, 0.85, 1.1, 0.1, 0, -0.6);
+    put(new T.ExtrudeGeometry(heart, { depth: 0.12, bevelSize: 0.05, bevelThickness: 0.05, curveSegments: 16 }), mat(c.stamp), h, s.w * 0.64, -s.h * 0.62, s.d * 0.965, { s: 0.2, r: [0, 0, -0.18], cast: false });
+    if (o.outfit !== "party") { const g = group(h, 0.1, s.h, -0.1), leaf = mat("#58b368"); rig.sprout = g; put(pill(0.035, 0.4), leaf, g, 0, 0.2, 0); [-1, 1].forEach((k) => put(ball(0.2, 18), leaf, g, k * 0.19, 0.44 + 0.05 * k, 0, { s: [1, 0.36, 0.6], r: [0, 0, 0.5 * k] })); }
+  },
+  cat(rig, o) {
+    const h = rig.head, s = o.head, c = o.creature, skin = mat(o.skin);
+    rig.ears = [-1, 1].map((k) => { const g = group(h, k * s.w * 0.6, s.h * 0.72, 0); put(new T.ConeGeometry(0.36, 0.72, 28), skin, g, 0, 0.3, 0, { s: [1, 1, 0.55] }); put(new T.ConeGeometry(0.22, 0.48, 24), mat(c.inner), g, 0, 0.27, 0.11, { s: [1, 1, 0.5], cast: false }); return { g, k, rest: 0.3 }; });
+    const n = headPoint(V(0, -0.12, 1).normalize(), s); put(ball(0.085, 16), mat(c.inner), h, 0, n.y, n.z + 0.02, { s: [1.25, 0.8, 0.7] });
+    [-1, 1].forEach((k) => [0, 1].forEach((i) => put(pill(0.012, 0.42), mat("#fffaf2"), h, k * s.w * 0.94, -0.2 - i * 0.12, s.d * 0.62, { r: [0, -k * 0.5, Math.PI / 2 + k * (0.12 - i * 0.24)], cast: false })));
+    [-0.24, 0, 0.24].forEach((x) => { const q = headPoint(V(x, 0.92, 0.5).normalize(), s); put(pill(0.05, 0.24), mat(c.spot), h, q.x, q.y, q.z - 0.02, { r: [1.1, 0, -x], cast: false }); });
+    put(skull({ w: s.w * 0.6, h: s.h * 0.36, d: 0.2, square: 2.2, jaw: 0 }, null, 30, 20), mat(c.belly), h, 0, -s.h * 0.66, s.d * 0.7);
+    rig.tail = group(rig.body, 0.75, 0.3, -0.7); put(new T.TorusGeometry(0.55, 0.13, 12, 32, 3.5), skin, rig.tail, 0.42, 0.3, 0, { r: [0, 0, 2.9] });
+  },
+  robot(rig, o) {
+    const h = rig.head, s = o.head, c = o.creature, grey = mat("#dfe6f2", { metal: 0.25, rough: 0.35 });
+    [-1, 1].forEach((k) => { put(tube(0.3, 0.3, 0.2), grey, h, k * s.w * 1.03, 0.05, 0, { r: [0, 0, Math.PI / 2] }); put(tube(0.16, 0.16, 0.16), mat(c.spot), h, k * s.w * 1.13, 0.05, 0, { r: [0, 0, Math.PI / 2] }); });
+    put(roundBox(s.w * 1.1, 0.34, 0.08, 0.04), mat(c.belly), h, 0, -s.h * 0.7, s.d * 0.94);
+    ["#ff6b5e", "#ffd23f", "#58e0a4"].forEach((x, i) => put(ball(0.075, 14), mat(x, { glow: 0.5 }), h, (i - 1) * 0.28, -s.h * 0.7, s.d * 1.0, { cast: false }));
+    if (o.outfit !== "party") { put(pill(0.04, 0.34), grey, h, 0, s.h * 1.14, 0); put(ball(0.14, 20), mat("#ffd23f", { glow: 0.8 }), h, 0, s.h * 1.42, 0); }
+  },
+};
+/** The one extra a 3D character can wear. Glasses are part of the face (hairdo). */
+function extra(rig, o) {
+  const h = rig.head, s = o.head, hair = o.creature ? 1 : 1.09;
+  if (o.outfit === "headphones") {
+    const dark = mat("#2d2a3a", { rough: 0.35 }), pts = Array.from({ length: 25 }, (_, i) => { const a = Math.PI * i / 24; return headPoint(V(Math.cos(a), Math.sin(a), 0).normalize(), s).multiplyScalar(hair + 0.09).setZ(-0.02); });
+    put(new T.TubeGeometry(new T.CatmullRomCurve3(pts), 60, 0.075, 12), dark, h);
+    [-1, 1].forEach((k) => { put(tube(0.36, 0.36, 0.2), dark, h, k * (s.w * hair + 0.09), -0.02, -0.02, { r: [0, 0, Math.PI / 2] }); put(tube(0.25, 0.25, 0.1), mat("#ff6b5e"), h, k * (s.w * hair + 0.2), -0.02, -0.02, { r: [0, 0, Math.PI / 2] }); });
+  }
+  if (o.outfit === "party") {
+    const g = group(h, 0, s.h * hair + (o.style === "bun" ? 0.2 : -0.06), o.creature ? 0 : 0.05); g.rotation.set(-0.05, 0, -0.13);
+    put(new T.ConeGeometry(0.44, 1.0, 32), mat("#ff5d8f"), g, 0, 0.5, 0); [[0.12, 0.4], [0.42, 0.265], [0.7, 0.145]].forEach(([y, r]) => put(new T.TorusGeometry(r, 0.035, 8, 32), mat("#ffe27a"), g, 0, y, 0, { r: [Math.PI / 2, 0, 0] })); put(ball(0.13, 18), mat("#fff6e0"), g, 0, 1.03, 0);
   }
 }
 
@@ -332,12 +378,16 @@ function perform(rig, act, t, aim, snap = 1) {
   rig.neck.rotation.set(-hp + nod - talk * 0.045, hy * 0.78, sway(t * 0.8, seed + 3) * 0.05 + (mood.now === "ask" ? 0.11 * mk : 0));
   rig.hips.position.y = (rig.hipY || 0) + hop * 0.03;
   if (o.creature) { const q = 1 + talk * 0.03 + hop * 0.04 + breathe * 0.008; head.scale.set(1 / Math.sqrt(q), q, 1 / Math.sqrt(q)); }
+  const perk = m[0] * 0.9 + hop * 0.22 + Math.max(0, -m[3]) * -0.5; // ears lift with the brows and droop when sad
+  if (rig.ears) for (const e of rig.ears) e.g.rotation.z = -e.k * clamp(e.rest - perk + sway(t * 1.1, seed + e.k) * 0.05, 0.05, 1.3);
+  if (rig.sprout) rig.sprout.rotation.z = sway(t * 1.4, seed) * 0.16 + nod * 0.7;
+  if (rig.tail) rig.tail.rotation.set(0, sway(t * 1.2, seed) * 0.5, sway(t * 1.5, seed + 2) * 0.22);
   const lid = Math.max(m[2], blink * 1.0), smile = mix(m[3], m[3] * 0.6, talk);
   if (rig.face) drawBlockFace(rig, { yaw: ey, pitch: ep, lid, brow: m[0], tilt: m[1], shape, smile });
   else {
     const { g: mg, w, h, map } = rig.mouth; mg.clearRect(0, 0, w, h); drawMouth(mg, w, h, shape, smile, o.lip); map.needsUpdate = true;
     for (const e of rig.eyes) {
-      e.look.rotation.set(-ep * 1.25, clamp(ey * 1.25 - e.k * 0.05, -0.72, 0.72) - e.g.rotation.y * 0.6, 0); e.pupil.scale.set(m[4], m[4], 1);
+      e.look.rotation.set(-ep * 1.25, clamp(ey * 1.25 - e.k * 0.05, -0.72, 0.72) - e.g.rotation.y * 0.6, 0); e.pupil.scale.set(m[4] * (o.slit || 1), m[4], 1);
       e.upper.rotation.set(mix(-1.02, 0.12, lid) + ep * -0.35, 0, m[1] * 0.35 * e.k * (1 - blink)); e.lower.rotation.set(Math.PI - mix(-1.12, -0.12, Math.max(blink, Math.max(m[3], 0) * 0.32 * (1 - talk * 0.4))), 0, 0);
     }
     for (const b of rig.brows) { b.g.position.y = b.y + m[0] * 0.8 + talk * 0.02 + (mood.now === "ask" && b.k > 0 ? 0.08 * mk : 0); b.g.rotation.z = -b.k * m[1]; }
@@ -349,6 +399,7 @@ function perform(rig, act, t, aim, snap = 1) {
     const live = Math.max(0, 1 - Math.abs(ge.since - 0.8)) * 0, wob = V(sway(t, seed + i) * 0.03, sway(t * 1.2, seed + i + 5) * 0.035 + hop * 0.05 + live, 0);
     if (now[i] === "wave") wob.x += Math.sin(t * 11) * 0.16;
     const goal = mir(P).lerp(mir(Q), ek).add(wob); if (o.creature) goal.multiplyScalar(o.creature.reach).setY(goal.y * 0.8);
+    if (o.feet && goal.y < 0.12) { goal.x += s * Math.min(0.3, (0.12 - goal.y) * 0.7); goal.y = 0.12; } // short legs: resting hands stay above the ground
     const L = o.arm.len, d = goal.clone().sub(sh), dist = Math.min(d.length(), L * 1.985); goal.copy(sh).addScaledVector(d.normalize(), dist);
     const pole = V(s * 0.75, -0.85, -0.55), side = pole.addScaledVector(d, -pole.dot(d)).normalize(), elbow = sh.clone().addScaledVector(d, dist / 2).addScaledVector(side, Math.sqrt(Math.max(L * L - dist * dist / 4, 0)));
     reach(r.upper, L, sh, elbow); reach(r.lower, L, elbow, goal);

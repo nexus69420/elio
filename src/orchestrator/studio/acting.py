@@ -25,6 +25,9 @@ class Beat:
     kicker: str = ""
     image: str = ""  # a creator's photo or clip for this beat: path relative to the page
     image_kind: str = ""  # image | video
+    image_start: float = 0.0  # where in the clip it starts
+    image_secs: float = 0.0  # how long the clip is
+    mood: str = ""  # the creator's choice (schemas.MOODS); empty = read from the words
 
     @property
     def text(self) -> str:

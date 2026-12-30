@@ -1,4 +1,5 @@
 import { GitHubConnect } from "../components/GitHubConnect";
+import { ElevenLabsAccount } from "../components/ElevenLabsAccount";
 import { SocialAccounts } from "../components/SocialAccounts";
 import { useEffect, useState } from "react";
 import { PageHead } from "../components/ui";
@@ -33,7 +34,7 @@ export function ConnectionsPage() {
 
   return (
     <div className="page narrow">
-      <PageHead title="Accounts" sub="Where Elio posts your finished videos. A video only goes out when you choose to post it." />
+      <PageHead title="Accounts" sub="Where Elio posts your videos, and services it can use to make them. A video only goes out when you choose to post it." />
 
       {connectorsMsg && (
         <div className={/^(Connected|Reloaded|Disconnected|Saved)/.test(connectorsMsg) ? "settings-ok" : "alert"} role="status">{connectorsMsg}</div>
@@ -41,6 +42,9 @@ export function ConnectionsPage() {
 
       <SocialAccounts />
       <p className="muted accounts-later">TikTok is planned. It needs an app review before posts can be public.</p>
+
+      <h2 className="accounts-voices">Voices</h2>
+      <ElevenLabsAccount />
 
       <details className="advanced" open={developer} onToggle={(e) => { if (e.target === e.currentTarget) setDeveloper(e.currentTarget.open); }}>
         <summary>Developer tools</summary>

@@ -1,23 +1,31 @@
 import { useEffect, useRef } from "react";
 import { Plus, Sparkles, X } from "lucide-react";
 import type { EditLine, LineHit } from "../../api";
+import { artOf } from "../../components/cast/cast";
 import { fmt, LAYOUT_COLOR, lineText } from "./shared";
 import type { LoadedEditor } from "./useEditor";
 
 const CLASSIC = ["face", "popin", "split", "pip", "broll", "explainer"];
+const MOODS = [["", "Read from the words"], ["happy", "Happy"], ["excited", "Excited"], ["curious", "Curious"], ["worried", "Worried"], ["wow", "Amazed"]];
 const LIST_LAYOUTS = ["chat", "stack", "bars", "typer"];
 const indexes = (l: EditLine) => Array.from({ length: l.last - l.first + 1 }, (_, k) => l.first + k);
 
 function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine; n: number; onMedia: () => void }) {
   const { edit, meta, broll, hasFace } = ed;
   const world = ed.kind === "world";
-  const cast = world && ed.reel.mode === "voiceover" ? ed.styles.find((s) => s.id === ed.reel.style)?.recipe?.speakers || 1 : 1;
+  const recipe = ed.styles.find((s) => s.id === ed.reel.style)?.recipe;
+  const people = artOf(recipe?.section) ? (ed.reel.cast || []).map((m) => m.name) : [];
+  const acted = world && recipe?.section !== "motion"; // somebody plays it
+  const cast = people.length || (world && ed.reel.mode === "voiceover" ? recipe?.speakers || 1 : 1);
   const set = (mut: (l: EditLine) => void, now = true) => ed.changeLine(line.id, mut, { now });
   const words = indexes(line).map((i) => ({ i, text: edit.words[i].text }));
   const longest = words.reduce((a, b) => (b.text.length > a.text.length ? b : a), words[0]).i;
   const info = meta?.layouts.find((l) => l.id === line.layout);
   const card = info?.uses_card ? line.card : null;
   const hits = line.hits || [];
+  const clip = broll.find((a) => a.id === line.broll);
+  const span = ed.timeline?.lines.find((l) => l.id === line.id);
+  const long = span ? span.end - span.start : 0;
 
   function pickLayout(id: EditLine["layout"], usesCard: boolean) {
     set((x) => {
@@ -50,8 +58,11 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
       {cast > 1 && (
         <label className="ed-field">
           <span>Who says it</span>
-          <select value={line.card?.speaker || 0} onChange={(e) => set((x) => { if (x.card) x.card.speaker = parseInt(e.target.value, 10); })}>
-            {Array.from({ length: cast }, (_, k) => <option key={k} value={k}>Character {k + 1}</option>)}
+          <select disabled={ed.active} value={line.card?.speaker || 0} onChange={(e) => {
+            set((x) => { if (x.card) x.card.speaker = parseInt(e.target.value, 10); });
+            if (people.length && ed.reel.mode !== "voiceover") ed.recordVoices(); // read out again in that person's voice
+          }}>
+            {Array.from({ length: cast }, (_, k) => <option key={k} value={k}>{people[k] || `Character ${k + 1}`}</option>)}
           </select>
         </label>
       )}
@@ -59,7 +70,7 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
       {(world || ["broll", "pip", "wall"].includes(line.layout) || (ed.kind === "look" && line.layout === "split")) && (broll.length ? (
         <label className="ed-field">
           <span>{line.layout === "wall" ? "First picture" : "Clip or photo"}</span>
-          <select value={line.broll} onChange={(e) => set((x) => { x.broll = e.target.value; })}>
+          <select value={line.broll} onChange={(e) => set((x) => { x.broll = e.target.value; x.broll_start = 0; })}>
             <option value="">None</option>
             {broll.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
@@ -85,6 +96,13 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
         </div>
       )}
 
+      {clip?.kind === "video" && clip.duration - long > 0.3 && (
+        <label className="ed-range">
+          <span>Start the clip at <b>{fmt(line.broll_start || 0)}</b></span>
+          <input type="range" min={0} max={Math.floor((clip.duration - long) * 10) / 10} step={0.1} value={line.broll_start || 0} onChange={(e) => set((x) => { x.broll_start = parseFloat(e.target.value); }, false)} />
+        </label>
+      )}
+
       {card && (
         <label className="ed-field">
           <span>{world ? "Words on screen" : "Card text"}</span>
@@ -96,6 +114,15 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
           <span>{line.layout === "chat" ? "Messages" : "Items"}</span>
           <textarea rows={3} value={card.items.join("\n")} onChange={(e) => set((x) => { x.card!.items = e.target.value.split("\n").slice(0, 4); }, false)}
             placeholder={line.layout === "bars" ? "Label: number, one per line" : "One per line, up to 4"} />
+        </label>
+      )}
+
+      {acted && (
+        <label className="ed-field">
+          <span>Mood</span>
+          <select value={line.mood || ""} onChange={(e) => set((x) => { x.mood = e.target.value; })}>
+            {MOODS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
         </label>
       )}
 

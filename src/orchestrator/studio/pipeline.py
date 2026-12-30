@@ -31,7 +31,7 @@ async def produce_reel(reel_id: str) -> Reel:
         board = await write_storyboard(reel.prompt, reel.style, previous=previous, note=reel.revision_note)
         reel = _set(reel, ReelStatus.voicing, "Recording the voiceover", storyboard=board)
 
-        provider, timings, total = voice.synthesize(board, project, reel.style)
+        provider, timings, total, _ = voice.read_aloud(board, project, reel.style, engine=voice.engine())
         reel = _set(reel, ReelStatus.building, "Building scenes", voice=provider, timings=timings,
                     duration_sec=total)
 

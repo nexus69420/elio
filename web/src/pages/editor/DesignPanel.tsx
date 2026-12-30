@@ -1,3 +1,4 @@
+import { MusicPicker } from "../../components/MusicPicker";
 import { Music, Plus, Trash2 } from "lucide-react";
 import type { LoadedEditor } from "./useEditor";
 
@@ -5,6 +6,9 @@ const ACCENTS: [string, string][] = [
   ["", "Style colour"], ["#ff5a36", "Orange"], ["#ffd400", "Yellow"], ["#39ff88", "Green"], ["#3aa0ff", "Blue"],
   ["#b388ff", "Purple"], ["#ff4fa3", "Pink"], ["#ffffff", "White"],
 ];
+
+const PLACES = [["", "Where the style puts them"], ["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]];
+const OWN = "as_music_"; // Elio's own tracks, once they are in a video
 
 export function DesignPanel({ ed }: { ed: LoadedEditor }) {
   const { edit, meta, base, broll, change, reel } = ed;
@@ -25,6 +29,18 @@ export function DesignPanel({ ed }: { ed: LoadedEditor }) {
         <span>Words at a time <b>{edit.caption_words}</b></span>
         <input type="range" min={1} max={6} value={edit.caption_words} onChange={(e) => change((d) => { d.caption_words = parseInt(e.target.value, 10); })} />
       </label>}
+      {edit.caption !== "none" && <>
+        <label className="ed-field">
+          <span>Place</span>
+          <select value={ed.kind === "world" && edit.caption_place !== "bottom" ? "" : edit.caption_place || ""} onChange={(e) => change((d) => { d.caption_place = e.target.value; }, now)}>
+            {PLACES.filter(([id]) => ed.kind !== "world" || id === "" || id === "bottom").map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label className="ed-range">
+          <span>Size <b>{Math.round((edit.caption_size || 1) * 100)}%</b></span>
+          <input type="range" min={0.7} max={1.4} step={0.05} value={edit.caption_size || 1} onChange={(e) => change((d) => { d.caption_size = parseFloat(e.target.value); })} />
+        </label>
+      </>}
       <div className="ed-swatches" role="radiogroup" aria-label="Highlight colour">
         {ACCENTS.map(([c, name]) => (
           <button key={name} type="button" role="radio" aria-checked={edit.accent === c} aria-label={name} title={name} className={`ed-swatch ${edit.accent === c ? "on" : ""}`} style={{ background: c || accent }} onClick={() => change((d) => { d.accent = c; }, now)}>
@@ -48,25 +64,24 @@ export function DesignPanel({ ed }: { ed: LoadedEditor }) {
         <span>Sound effects</span>
         <input type="checkbox" checked={edit.sfx} onChange={(e) => change((d) => { d.sfx = e.target.checked; }, now)} />
       </label>
-      {tracks.length > 0 && (
-        <>
+      <MusicPicker value={edit.music.startsWith(OWN) ? edit.music.slice(OWN.length) : ""} disabled={ed.busy || ed.active} onPick={(id) => (id ? ed.post("/music", { track: id }) : change((d) => { d.music = ""; }, now))} />
+      {tracks.some((a) => !a.id.startsWith(OWN)) && (
           <label className="ed-field">
-            <span>Music</span>
-            <select value={edit.music} onChange={(e) => change((d) => { d.music = e.target.value; }, now)}>
-              <option value="">No music</option>
-              {tracks.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            <span>Your music</span>
+            <select value={edit.music.startsWith(OWN) ? "" : edit.music} onChange={(e) => change((d) => { d.music = e.target.value; }, now)}>
+              <option value="">None</option>
+              {tracks.filter((a) => !a.id.startsWith(OWN)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </label>
+      )}
           {edit.music && (
             <label className="ed-range">
               <span>Music volume <b>{Math.round(edit.music_volume * 100)}%</b></span>
               <input type="range" min={0} max={0.5} step={0.01} value={edit.music_volume} onChange={(e) => change((d) => { d.music_volume = parseFloat(e.target.value); })} />
             </label>
           )}
-        </>
-      )}
       <label className="btn btn-secondary btn-sm file-btn">
-        <Music size={14} /> Add music
+        <Music size={14} /> Use my own music
         <input type="file" accept="audio/*" aria-label="Add music" onChange={(e) => { ed.upload("music", e.target.files); }} />
       </label>
 

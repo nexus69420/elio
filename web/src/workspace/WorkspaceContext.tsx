@@ -430,6 +430,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const err = params.get("error");
       setConnectorsMsg(err ? `${which} sign-in failed: ${err}` : `Connected ${which}`);
       window.history.replaceState({}, "", window.location.pathname);
+    } else if (params.get("connected") === "elevenlabs") {
+      setPage("connections");
+      setConnectorsMsg(params.get("error") || "Connected ElevenLabs");
+      window.history.replaceState({}, "", window.location.pathname);
     } else if (params.get("connected") === "github") {
       setPage("connections");
       setExpandedConnector("github");

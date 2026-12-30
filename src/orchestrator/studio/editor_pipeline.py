@@ -14,6 +14,7 @@ from orchestrator.studio import store as store_mod
 from orchestrator.studio.crew import studio_crew
 from orchestrator.studio.review import _check_report
 from orchestrator.studio.schemas import Asset, Edit, Reel, ReelStatus
+from orchestrator.studio import spellings
 from orchestrator.studio.recipes import get_recipe, pace_notes
 
 log = logging.getLogger(__name__)
@@ -107,16 +108,138 @@ def generated(reel: Reel) -> bool:
     return reel.mode in ("broll", "faceless")
 
 
-def study_speaker(project: Path, src: Asset) -> None:
-    """Find the speaker's face and cut them out, so styles can frame them and put things behind them.
+def in_place(reel: Reel) -> bool:
+    """The video is played by characters from the cast, drawn or 3D."""
+    from orchestrator.studio.worlds import WORLDS
+
+    recipe = get_recipe(reel.style)
+    return bool(recipe is not None and recipe.world and "cast" in WORLDS[recipe.world])
+
+
+def seat(reel: Reel, scenes: list | None = None) -> list:
+    """Who plays each speaker of this video (empty when its style has no cast)."""
+    from orchestrator.studio.cast import fill, seats
+    from orchestrator.studio.worlds import WORLDS
+
+    if not in_place(reel):
+        return reel.cast
+    world = WORLDS[get_recipe(reel.style).world]
+    picked = [m for m in reel.cast if m.art == world["art"]]
+    if scenes is None:
+        scenes = [ln.card for ln in reel.edit.lines if ln.card] if reel.edit else []
+    if not reel.edit or not reel.edit.words:  # a new video: names in the script say who plays whom
+        names: dict[int, str] = {}
+        for s in scenes:
+            names[s.speaker] = names.get(s.speaker, "") or s.name
+        if names and picked:
+            chosen = fill(picked, [names.get(n, "") for n in range(max(names) + 1)], art=world["art"])
+            idle = [m.full() for m in picked if m.character not in {c.character for c in chosen}]
+            return (chosen + idle)[:min(world["speakers"], max(len(chosen), len(picked)))]  # someone picked who has no lines listens
+    return seats(world, scenes, picked)
+
+
+SPOKEN = ("say", "elevenlabs")  # a voice Elio can record again
+
+
+def voices_for(reel: Reel) -> dict:
+    from orchestrator.studio import voice
+
+    return voice.character_voices(seat(reel), voice.is_hindi(" ".join(w.text for w in reel.edit.words)), reel.voice)
+
+
+def needs_voices(reel: Reel) -> bool:
+    """The characters or who says what changed since Elio read the script out."""
+    if not generated(reel) or reel.voice not in SPOKEN:
+        return False
+    return reel.recorded == ["changed"] or (in_place(reel) and reel.recorded != spoken_by(reel))  # "changed": new words, not said yet
+
+
+def can_rewrite(reel: Reel) -> bool:
+    """Elio reads the script out, so new words can be recorded."""
+    return generated(reel) and reel.voice in SPOKEN and bool(reel.edit and reel.edit.source)
+
+
+def spoken_by(reel: Reel) -> list[str]:
+    """The voice of every line, in order."""
+    voices = voices_for(reel)
+    return [f"{v[0]}@{v[1]}" for v in (voices.get(ln.card.speaker if ln.card else 0) or voices[0] for ln in reel.edit.lines)]
+
+
+async def revoice(reel_id: str) -> Reel:
+    """Read the script again in the characters' voices. The words, cuts and cards stay; only the timing follows the new voices."""
+    from orchestrator.studio import voice
+    from orchestrator.studio.schemas import Scene, Storyboard
+
+    reel = store_mod.reel_store.get(reel_id)
+    if reel is None:
+        raise KeyError(reel_id)
+    project = store_mod.project_dir(reel.id)
+    try:
+        reel = _set(reel, ReelStatus.ingesting, "Recording the new voices")
+        edit = reel.edit
+        said = [" ".join(w.text for w in edit.words[ln.first:ln.last + 1]) for ln in edit.lines]
+        board = Storyboard(title="voices", scenes=[Scene(headline="line", voiceover=text, speaker=ln.card.speaker if ln.card else 0)
+                                                   for ln, text in zip(edit.lines, said)])
+        recipe = get_recipe(reel.style)
+        voicing = {"members": seat(reel) if in_place(reel) else None, "engine": reel.voice,
+                   **({"pad": 0.25, "shortest": 0.6} if recipe is not None and recipe.world else {})}  # as in the first cut
+        reel.voice, timings, total, note = await asyncio.to_thread(voice.read_aloud, board, project, reel.style, **voicing)
+        for line, timing in zip(edit.lines, timings):
+            for word, (_, start, end) in zip(edit.words[line.first:line.last + 1], timing.words):
+                word.start, word.end = start, end
+        for asset in reel.assets:
+            if asset.id == edit.source:
+                asset.duration = total
+        footage.write_footage_project(project, reel, source_duration=source_duration(reel))
+        tl = edit_mod.build_timeline(edit, source_duration(reel))
+        return _set(reel, ReelStatus.editing, "Ready to edit", edit=edit, assets=reel.assets, voice=reel.voice, duration_sec=tl.total, recorded=spoken_by(reel) if in_place(reel) else [], error=note)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("could not record new voices for %s", reel_id)
+        return _set(reel, ReelStatus.editing, "Ready to edit", error=f"The new voices could not be recorded: {str(exc)[:300]}")
+
+
+def wants_cutout(style: str) -> bool:
+    """The style puts something behind the speaker, so it needs them without their background."""
+    from orchestrator.studio.looks import LOOKS
+
+    return bool(getattr(LOOKS.get(style), "needs_cut", False))
+
+
+def adopt_cutout(project: Path, src: Asset | None) -> bool:
+    """Use a cut-out that finished in the background. True when it is new to this video."""
+    cut = src.path.rsplit(".", 1)[0] + "_cut.webm" if src is not None else ""
+    if src is None or src.kind != "video" or src.cutout or not (project / cut).exists():
+        return False
+    src.cutout = cut
+    return True
+
+
+def study_speaker(project: Path, src: Asset, cut: bool = True) -> None:
+    """Find the speaker's face and, for styles that need it, cut them out of their background. The cut-out takes about as
+    long as the video plays, so other styles leave it for later (see cut_out_later).
     Never stops the edit: without it, styles keep the speaker in a frame."""
     try:
         src.face = src.face or speaker.find_face(project / src.path)
-        cut = src.path.rsplit(".", 1)[0] + "_cut.webm"
-        if src.face and not src.cutout and speaker.cut_out(project / src.path, project / cut):
-            src.cutout = cut
+        if cut and src.face and not adopt_cutout(project, src) and not src.cutout:
+            speaker.cut_out(project / src.path, project / (src.path.rsplit(".", 1)[0] + "_cut.webm"))
+            adopt_cutout(project, src)
     except Exception:  # noqa: BLE001 - a missing cut-out only means a simpler picture
         log.exception("could not study the speaker in %s", src.path)
+
+
+def cut_out_later(reel_id: str) -> None:
+    """The background cut-out, made while the creator is already editing, for when they pick a style that uses it."""
+    reel = store_mod.reel_store.get(reel_id)
+    src = source_asset(reel) if reel is not None else None
+    if src is None or src.kind != "video" or src.cutout:
+        return
+    project = store_mod.project_dir(reel_id)
+    study_speaker(project, src)
+    fresh = store_mod.reel_store.get(reel_id)  # they may have changed the edit meanwhile: touch only the cut-out
+    now = source_asset(fresh) if fresh is not None else None
+    if now is not None and adopt_cutout(project, now):
+        now.face = now.face or src.face
+        store_mod.reel_store.save(fresh)
 
 
 async def ingest(reel_id: str) -> Reel:
@@ -142,7 +265,7 @@ async def ingest(reel_id: str) -> Reel:
                         info = media.normalize_audio(upload, project / rel)
                     elif a.kind == "video":
                         rel = f"media/{a.id}.mp4"
-                        info = media.normalize_video(upload, project / rel)
+                        info = media.normalize_video(upload, project / rel, on_progress=lambda n: _set(reel, ReelStatus.ingesting, f"Preparing your video: {n}%"))
                     else:
                         rel = f"media/{a.id}.m4a"
                         info = media.normalize_audio(upload, project / rel)
@@ -168,6 +291,7 @@ async def ingest(reel_id: str) -> Reel:
         music = next((a for a in reel.assets if a.role == "music"), None)
         recipe = get_recipe(reel.style)
         world = recipe.world if recipe is not None else ""
+        note = ""
         if generated(reel):
             from orchestrator.studio import voice
             from orchestrator.studio.storyboard import write_storyboard
@@ -178,10 +302,11 @@ async def ingest(reel_id: str) -> Reel:
                 board = script_board(reel.script)
             else:
                 reel = _set(reel, ReelStatus.ingesting, "Writing the script")
-                board = await write_storyboard(reel.prompt, reel.style)
+                board = await write_storyboard(reel.prompt, reel.style, **({"names": [m.full().name for m in seat(reel)]} if in_place(reel) else {}))
             reel = _set(reel, ReelStatus.ingesting, "Recording the voiceover", storyboard=board)
-            provider, timings, total = voice.synthesize(board, project, reel.style,
-                                                               **({"pad": 0.25, "shortest": 0.6} if world else {}))
+            cast = seat(reel, board.scenes)
+            provider, timings, total, note = await asyncio.to_thread(voice.read_aloud, board, project, reel.style, members=cast, engine=voice.engine(),
+                                                                     **({"pad": 0.25, "shortest": 0.6} if world else {}))
             words, lines = edit_mod.lines_from_storyboard(board, timings)
             assets = [a for a in reel.assets if a.role != "source"]
             if provider != "none":
@@ -198,19 +323,20 @@ async def ingest(reel_id: str) -> Reel:
                     b += 1
             edit = Edit(source="as_voice" if provider != "none" else "", words=words, lines=lines,
                         max_pause=3.0, cut_fillers=False, music=music.id if music else "")
-            reel = _set(reel, ReelStatus.ingesting, "Building the first cut", assets=assets, voice=provider)
+            reel = _set(reel, ReelStatus.ingesting, "Building the first cut", assets=assets, voice=provider, cast=cast)
         else:
             src = source_asset(reel)
             if src is None:
                 raise media.MediaError("Upload a video or a voice recording first.")
-            from orchestrator.studio.transcribe import transcribe
+            from orchestrator.studio.transcribe import write_down
 
             reel = _set(reel, ReelStatus.ingesting, "Listening to every word")
             language = reel.edit.language if reel.edit else ""
-            jobs = [asyncio.to_thread(transcribe, project / src.path, language)]
+            jobs = [asyncio.to_thread(write_down, project / src.path, language, src.duration)]
             if reel.mode == "talking_head":
-                jobs.append(asyncio.to_thread(study_speaker, project, src))
-            words, detected = (await asyncio.gather(*jobs))[0]
+                jobs.append(asyncio.to_thread(study_speaker, project, src, wants_cutout(reel.style)))
+            words, detected, note = (await asyncio.gather(*jobs))[0]
+            spellings.correct(words)
             edit_mod.mark_fillers(words)
             director = studio_crew.get("director")
             reel = _set(reel, ReelStatus.ingesting, "Director is storyboarding each line")
@@ -221,9 +347,13 @@ async def ingest(reel_id: str) -> Reel:
         apply_recipe_defaults(edit, recipe, generated_voice=generated(reel))
         _apply_crew_defaults(edit, generated_voice=generated(reel))
         reel.edit = edit
+        if generated(reel) and in_place(reel):
+            reel.recorded = spoken_by(reel)
+        elif in_place(reel):
+            reel.cast = seat(reel)
         footage.write_footage_project(project, reel, source_duration=source_duration(reel))
         tl = edit_mod.build_timeline(edit, source_duration(reel))
-        return _set(reel, ReelStatus.editing, "Ready to edit", edit=edit, duration_sec=tl.total, error="")
+        return _set(reel, ReelStatus.editing, "Ready to edit", edit=edit, duration_sec=tl.total, error=note)
     except Exception as exc:  # noqa: BLE001
         return _set(reel, ReelStatus.failed, "", error=str(exc)[:2000])
 
@@ -343,6 +473,7 @@ async def render_edit(reel_id: str, quality: str = "prototype") -> Reel:
                        if not c["ok"] and not c.get("optional")]
             raise render.RenderError("This machine can't render yet. " + " ".join(missing))
         label = "final" if quality == "final" else "prototype"
+        adopt_cutout(project, source_asset(reel))
         reel = _set(reel, ReelStatus.rendering, f"Rendering the {label}", quality=label)
         _, tl = footage.write_footage_project(project, reel, source_duration=source_duration(reel))
         q = config.settings.studio_final_quality if label == "final" else config.settings.studio_render_quality

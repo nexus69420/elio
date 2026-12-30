@@ -116,7 +116,9 @@ function caption(t, y, size, make, boxStyle = "") {
   const now = g ? g.i.reduce((best, i) => t >= D.words[i][1] - 0.03 ? i : best, g.i[0]) : -1;
   const age = g ? t - g.a : 0;
   if (!g) { if (capKey !== "") { capBox.innerHTML = ""; capKey = ""; } return; }
-  let fit = size;
+  const own = window.__cap || {};  // where and how big the creator wants them
+  if (own.y) y = own.y;
+  let fit = size *= own.k || 1;
   const line = g.i.map((i) => D.words[i][0]).join(" "), w = wide(line.toUpperCase(), size, 800);
   if (w > 1500) fit *= 1500 / w;
   const longest = Math.max(...g.i.map((i) => wide(D.words[i][0].toUpperCase(), fit, 800)));

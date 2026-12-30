@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Loader2, Pencil, Plus, Scissors, Send, Trash2, Wand2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Loader2, Pencil, Plus, Redo2, Scissors, Send, Trash2, Undo2, Wand2 } from "lucide-react";
 import type { Reel } from "../../api";
 import { Menu } from "../../components/ui";
 import { VideoThumb } from "../../components/VideoThumb";
@@ -63,8 +63,8 @@ function Title({ reel, editing, setEditing, onRename }: { reel: Reel; editing: b
   );
 }
 
-export function TopBar({ ed, onOpen, onNew, onDelete, onRender, onFinal }: {
-  ed: Editor; onOpen: (id: string) => void; onNew: () => void; onDelete: () => void;
+export function TopBar({ ed, onOpen, onNew, onCopy, onDelete, onRender, onFinal }: {
+  ed: Editor; onOpen: (id: string) => void; onNew: () => void; onCopy: () => void; onDelete: () => void;
   onRender: (quality: "prototype" | "final") => void; onFinal: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -86,10 +86,13 @@ export function TopBar({ ed, onOpen, onNew, onDelete, onRender, onFinal }: {
       </span>
       <span className="muted ed-saved" role="status">{ed.saving ? "Saving…" : ed.unsaved ? "Not saved" : ed.edit ? "Saved" : ""}</span>
       <div className="ed-top-actions">
+        <button type="button" className="icon-btn" disabled={!ed.canUndo || ed.busy || active} aria-label="Undo" title="Undo (⌘Z)" onClick={ed.undo}><Undo2 size={16} /></button>
+        <button type="button" className="icon-btn" disabled={!ed.canRedo || ed.busy || active} aria-label="Redo" title="Redo (⇧⌘Z)" onClick={ed.redo}><Redo2 size={16} /></button>
         <Menu items={[
           { label: "Rename", icon: Pencil, onClick: () => setEditing(true) },
           { label: "Render a quick draft", icon: Scissors, disabled: active || !ed.edit, onClick: () => onRender("prototype") },
           { label: "Render full quality", icon: Wand2, disabled: active || !ed.edit, onClick: () => onRender("final") },
+          { label: "Make a copy", icon: Copy, disabled: active || !ed.edit, onClick: onCopy },
           { label: "New video", icon: Plus, onClick: onNew },
           { label: "Delete video", icon: Trash2, danger: true, disabled: active, onClick: onDelete },
         ]} />

@@ -15,35 +15,97 @@ from typing import Any
 
 from orchestrator.studio import icons
 from orchestrator.studio.acting import Beat, Page
+from orchestrator.studio.blocks.base import plays
+from orchestrator.studio.cast import Member
+from orchestrator.studio.cast import seats as cast_seats
+from orchestrator.studio.schemas import Asset
 
 JS_DIR = Path(__file__).with_name("world2d_js")
 W, H = 1080, 1920
 HINDI = "'Kohinoor Devanagari'"
 
+PEOPLE = ["human.js", "cast.js", "rooms.js"]
+SCENE = [*PEOPLE, "places.js", "scene.js"]
+
 WORLDS: dict[str, dict[str, Any]] = {
+    # ---- places: any of the cast can be in any of them (cast.py)
     "studio-host": {
-        "name": "Studio Host", "tagline": "A drawn presenter who acts it out", "group": "host", "speakers": 1,
-        "description": "An illustrated host in a cosy night studio. She talks, points and reacts, and what she says "
-                       "appears beside her. Works from a script or your own voice recording.",
+        "name": "Night Studio", "tagline": "A cosy late-night set", "group": "host", "speakers": 3, "art": "2d", "place": "studio", "cast": ["nora"],
+        "description": "A wooden desk, a big window over the city and a board that drops in with what is being said.",
         "sample_prompt": "Your phone is stealing two hours from you every day. I know, because I checked mine. "
                          "Here is the fix that finally worked. Put the charger in the kitchen, not next to your bed. "
                          "Buy a cheap alarm clock. Then keep one book on your pillow. The first night feels strange. "
                          "By Friday you will read 20 pages without thinking about it. Try it tonight, and tell me "
                          "what you read.",
-        "bg": "#17324a", "accent": "#ffb938", "js": ["human.js", "studio.js"], "font": "'Avenir Next'",
-        "faces": ["Avenir Next", "Kohinoor Devanagari"]},
+        "bg": "#17324a", "accent": "#ffb938", "js": SCENE, "font": "'Avenir Next'", "faces": ["Avenir Next", "Kohinoor Devanagari"]},
     "news-host": {
-        "name": "Breaking Desk", "tagline": "Your topic as very serious news", "group": "host", "speakers": 1,
-        "description": "A moustached anchor delivers your story from a news desk with an over-the-shoulder panel, a "
-                       "lower third and a ticker. Great for updates, myths and funny takes.",
+        "name": "News Desk", "tagline": "Your topic as very serious news", "group": "host", "speakers": 3, "art": "2d", "place": "news", "cast": ["victor"],
+        "description": "A newsroom with a picture panel, a lower third and a ticker. Great for updates, myths and funny takes.",
         "sample_prompt": "Breaking news from the kitchen tonight. A local man has opened the fridge for the 9th time. "
                          "Experts confirm that no new food has appeared. Our team asked him why. He was not hungry, he "
                          "was bored. Doctors suggest a glass of water, a short walk, and one phone call to a friend. "
                          "We will keep watching the fridge. Follow for more serious reporting.",
-        "bg": "#0d1f4f", "accent": "#ff3b4e", "js": ["human.js", "news.js"], "font": "'Futura'",
-        "faces": ["Futura", "Avenir Next", "Kohinoor Devanagari"]},
+        "bg": "#0d1f4f", "accent": "#ff3b4e", "js": SCENE, "font": "'Futura'", "faces": ["Futura", "Avenir Next", "Kohinoor Devanagari"]},
+    "kitchen-table": {
+        "name": "Kitchen Table", "tagline": "Home truths over coffee", "group": "host", "speakers": 3, "art": "2d", "place": "kitchen", "cast": ["asha", "dev"],
+        "description": "A warm kitchen with fruit on the table and coffee on the go. Good for food, family and money talk.",
+        "sample_prompt": "Asha: Did you save anything this month?\n"
+                         "Dev: I saved a seat at the cafe.\n"
+                         "Asha: Be serious. Where did the money go?\n"
+                         "Dev: Food delivery. 14 times.\n"
+                         "Asha: Then cook two dinners a week. Just two.\n"
+                         "Dev: And the rest goes in the bank?\n"
+                         "Asha: The same day. Before you see it.\n"
+                         "Dev: Fine. What are you cooking tonight?",
+        "bg": "#e6bd84", "accent": "#c8452f", "js": SCENE, "font": "'Avenir Next'", "faces": ["Avenir Next", "Kohinoor Devanagari"]},
+    "gaming-den": {
+        "name": "The Den", "tagline": "Screens, neon and strong opinions", "group": "host", "speakers": 3, "art": "2d", "place": "den", "cast": ["dev"],
+        "description": "A dark room lit by monitors, with a microphone and a glowing keyboard. Good for tech, games and hot takes.",
+        "sample_prompt": "I tried five AI tools this week. Four of them wasted my time. Here is the one I kept. "
+                         "It reads my messy notes and gives me a plan. Not an essay, a plan. It takes 30 seconds. "
+                         "The trick is to give it one real example first. Then ask for the next step only. "
+                         "Try it with your worst notes, and tell me what happened.",
+        "bg": "#26264f", "accent": "#8f7bff", "js": SCENE, "font": "'Avenir Next'", "faces": ["Avenir Next", "Kohinoor Devanagari"]},
+    "living-room": {
+        "name": "Living Room", "tagline": "A relaxed chat at home", "group": "host", "speakers": 3, "art": "2d", "place": "living", "cast": ["mei", "leo"],
+        "description": "A bright living room with plants and books. Good for habits, wellbeing and everyday stories.",
+        "sample_prompt": "Mei: You look tired. Did you sleep?\n"
+                         "Leo: I slept at three. I was on my phone.\n"
+                         "Mei: Every night?\n"
+                         "Leo: Only the ones that end in Y.\n"
+                         "Mei: Leave it in the kitchen for 7 days.\n"
+                         "Leo: What do I do before bed then?\n"
+                         "Mei: Read ten pages. You will not finish them.\n"
+                         "Leo: Okay. Starting tonight.",
+        "bg": "#ecd3c6", "accent": "#e8645a", "js": SCENE, "font": "'Avenir Next'", "faces": ["Avenir Next", "Kohinoor Devanagari"]},
+    "library": {
+        "name": "The Library", "tagline": "Stories worth sitting down for", "group": "host", "speakers": 3, "art": "2d", "place": "library", "cast": ["theo"],
+        "description": "Tall shelves, a lamp and old books. Good for history, lessons and longer stories.",
+        "sample_prompt": "In 1928 a scientist went on holiday and left his dishes dirty. When he came back, something was growing on one of them. "
+                         "A blue mould. Around it, the bacteria had died. Most people would have washed the dish. "
+                         "He looked closer. That mould became penicillin, the first antibiotic. It has saved millions of lives. "
+                         "So before you throw away a mistake, look at it once more.",
+        "bg": "#5a3a2a", "accent": "#e0a02e", "js": SCENE, "font": "'Avenir Next'", "faces": ["Avenir Next", "Kohinoor Devanagari"]},
+    "street-corner": {
+        "name": "Street Corner", "tagline": "Out where people are", "group": "host", "speakers": 3, "art": "2d", "place": "street", "cast": ["zoya", "leo"],
+        "description": "Shop fronts, awnings and sky. Good for opinions, local news and quick questions.",
+        "sample_prompt": "Zoya: Quick question. What is one thing you stopped buying?\n"
+                         "Leo: Coffee. I make it at home now.\n"
+                         "Zoya: How much did that save you?\n"
+                         "Leo: 60 dollars a month.\n"
+                         "Zoya: And what do you do with it?\n"
+                         "Leo: I buy better coffee.\n"
+                         "Zoya: I should have seen that coming.",
+        "bg": "#8fc7e6", "accent": "#ff7a3d", "js": SCENE, "font": "'Avenir Next'", "faces": ["Avenir Next", "Kohinoor Devanagari"]},
+    "park-bench": {
+        "name": "Park Picnic", "tagline": "Fresh air and easy talk", "group": "host", "speakers": 3, "art": "2d", "place": "park", "cast": ["zoya"],
+        "description": "A picnic table by a pond, with trees and flowers. Good for travel, health and lighter topics.",
+        "sample_prompt": "You do not need a gym to feel better this week. You need 20 minutes outside. Leave your phone in your pocket. "
+                         "Walk slowly for the first five minutes. Then walk like you are late. On the way back, count three things you never noticed before. "
+                         "That is it. Do it three times this week. Your sleep will thank you first. Where will you walk today?",
+        "bg": "#9ed4ee", "accent": "#e8604f", "js": SCENE, "font": "'Avenir Next'", "faces": ["Avenir Next", "Kohinoor Devanagari"]},
     "creature-host": {
-        "name": "Pocket Creature", "tagline": "Small, loud and full of facts", "group": "host", "speakers": 1,
+        "name": "Pocket Creature", "tagline": "Small, loud and full of facts", "group": "story", "speakers": 1,
         "description": "A fuzzy little know-it-all lives in a jacket pocket and pops out to explain things, pulling "
                        "props out as it talks. Fast, bouncy and funny.",
         "sample_prompt": "Hey! Down here, in the pocket! Want to know a secret about money? You lose it in tiny pieces. "
@@ -211,7 +273,7 @@ def plan(beats: list[Beat], total: float) -> dict[str, Any]:
                 used.add(icon)
             shots.append({"a": round(beat.words[a][1], 3), "b": round(beat.words[b - 1][2], 3), "w0": base + a, "w1": base + b,
                           "beat": n, "first": a == 0, "last": b == len(beat.words), "kind": beat.kind, "sp": max(0, beat.speaker),
-                          "name": beat.name, "mood": _mood(text, beat.kind if stat or beat.kind != "stat" else ""), "bad": bool(_BAD.search(text)),
+                          "name": beat.name, "mood": beat.mood or _mood(text, beat.kind if stat or beat.kind != "stat" else ""), "bad": bool(_BAD.search(text)),
                           "show": show, "icon": icon, "stat": stat, "text": text, "key": beat.words[found if show == "icon" else key][0].strip(".,!?;:।\"“”"),
                           "at": round(beat.words[at if at is not None else a][1], 3)})
             groups += [{"i": g} for g in _captions(part, base + a)]
@@ -260,18 +322,45 @@ def _media(beats: list[Beat], total: float) -> str:
         start = 0.0 if n == 0 else beat.start
         common = (f'id="w2m{n}" class="clip w2-media" data-start="{start:.3f}" data-duration="{max(end - start, 0.1):.3f}" '
                   f'data-track-index="{3 + n % 2}" src="{html.escape(beat.image, quote=True)}"')
-        el = f'<video {common} data-media-start="0" muted playsinline></video>' if beat.image_kind == "video" else f'<img {common} alt="" />'
+        el = f'<img {common} alt="" />'
+        if beat.image_kind == "video":
+            clip = Asset(path=beat.image, duration=beat.image_secs, begin=beat.image_start)
+            el = "".join(f'<video id="w2m{n}{f"r{k}" if k else ""}" class="clip w2-media" data-start="{at:.3f}" data-duration="{secs:.3f}" data-track-index="{3 + n % 2}" '
+                         f'src="{html.escape(beat.image, quote=True)}" data-media-start="{begin:g}" muted playsinline></video>'
+                         for k, (at, secs, begin) in enumerate(plays(clip, start, max(end - start, 0.1))))
         out.append(f'<div class="w2-photo" id="w2p{n}">{el}</div>')
     return "".join(out)
 
 
-def build(world_id: str, beats: list[Beat], total: float, *, accent: str = "", captions: bool = True) -> Page:
+def build(world_id: str, beats: list[Beat], total: float, *, accent: str = "", captions: bool = True,
+          cast: list[Member] | None = None) -> Page:
     world = WORLDS[world_id]
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent or ""):
         accent = world["accent"]
     data = plan(beats, total)
     data.update(accent=accent, captions=captions, font=f"{world['font']}, {HINDI}, sans-serif", world=world_id)
+    if "place" in world:
+        data.update(place=world["place"], cast=[_wear(m) for m in seats(world_id, beats, cast or [])])
     return _page(data, world["js"], world["bg"], world["faces"], _media(beats, total))
+
+
+def seats(world_id: str, beats: list[Any], cast: list[Member]) -> list[Member]:
+    return cast_seats(WORLDS[world_id], beats, cast)
+
+
+def _wear(member: Member) -> dict[str, str]:
+    m = member.full()
+    return {"character": m.character, "name": m.name, "outfit": m.outfit, "color": m.color}
+
+
+def portrait(member: Member, *, live: bool = False) -> str:
+    """One character drawn alone, for the picker."""
+    words = [(w, 0.3 + n * 0.32, 0.58 + n * 0.32) for n, w in enumerate("Hello there, this is how I look and talk.".split())]
+    data = plan([Beat(0.0, 4.0, words)], 4.0)
+    data.update(accent="#e8a21f", captions=False, font="sans-serif", world="portrait", wear=_wear(member), live=live)
+    code = "\n".join((JS_DIR / name).read_text(encoding="utf-8") for name in ["kit.js", *PEOPLE, "portrait.js"])
+    return ("<!doctype html><meta charset=utf-8><style>*{margin:0}html,body{height:100%;overflow:hidden}svg{display:block;width:100%;height:100%}</style>"
+            f"<body><script>(function () {{\nconst D = {_embed(data)};\n{code}\n}})();</script></body>")
 
 
 def _page(data: dict[str, Any], files: list[str], bg: str, faces: list[str], media: str = "") -> Page:
@@ -311,8 +400,8 @@ def presenter(who: str, words: list[tuple[str, float, float]], total: float, *, 
     if said:
         beats.append(Beat(said[0][1], said[-1][2], said))
     data = plan(beats, total)
-    data.update(accent="#e8a21f", captions=False, font=f"Avenir Next, {HINDI}, sans-serif", world="presenter", who=who, screen=bool(screen))
-    return _page(data, ["human.js", "people.js"], screen or "#d8c8b0", [])
+    data.update(accent="#e8a21f", captions=False, font=f"Avenir Next, {HINDI}, sans-serif", world="presenter", who=who, wear=_wear(Member(character=who)), screen=bool(screen))
+    return _page(data, [*PEOPLE, "people.js"], screen or "#d8c8b0", [])
 
 
 def presenter_face(who: str) -> list[float]:

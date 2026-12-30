@@ -8,6 +8,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from orchestrator.schemas import utc_now
+from orchestrator.studio.cast import Member
 
 SCENE_KINDS = ("hook", "point", "list", "stat", "cta")
 
@@ -40,6 +41,8 @@ FACELESS_LAYOUTS = ("broll", "explainer", "wall", "chat", "bars", "stack", "quot
 HITS = ("bigword", "counter", "flash", "lowerthird")
 CAMERAS = ("hold", "push", "pull", "punch")
 GRADES = ("original", "clean", "punch", "warm", "cool", "film", "mono", "night")
+CAPTION_PLACES = ("", "top", "middle", "bottom")  # "" = where the style puts them
+MOODS = ("", "happy", "excited", "curious", "worried", "wow")  # "" = read from the words
 CAPTION_PRESETS = ("style", "bold", "boxed", "minimal", "karaoke", "none")
 
 
@@ -100,6 +103,7 @@ class Asset(BaseModel):
     height: int = 0
     has_audio: bool = False
     face: list[float] = Field(default_factory=list)  # the speaker's face in the frame: centre x, centre y, height (0-1)
+    begin: float = 0.0  # play a clip from here (set per line, see Line.broll_start)
     cutout: str = ""  # the speaker on a transparent background: path like `path`
 
 
@@ -134,10 +138,17 @@ class Line(BaseModel):
     camera: str = "hold"
     card: Optional[Scene] = None  # text for popin / split / pip / explainer
     broll: str = ""  # asset id for layout=broll (or the panel of pip/split)
+    broll_start: float = Field(default=0.0, ge=0.0)  # seconds into that clip where it starts playing
+    mood: str = ""  # how a character plays it, see MOODS
     zoom_word: int = -1  # word index to punch in on
     media: list[str] = Field(default_factory=list)  # more asset ids, for blocks that show several (wall)
     hits: list[Hit] = Field(default_factory=list)  # hit blocks fired on words of this line
     why: str = ""  # the director's one-line reason
+
+    @field_validator("mood")
+    @classmethod
+    def _mood(cls, value: str) -> str:
+        return value if value in MOODS else ""
 
     @field_validator("layout")
     @classmethod
@@ -162,6 +173,8 @@ class Edit(BaseModel):
     grade: str = "clean"
     caption: str = "bold"
     caption_words: int = Field(default=3, ge=1, le=6)
+    caption_place: str = ""
+    caption_size: float = Field(default=1.0, ge=0.7, le=1.4)
     accent: str = ""  # overrides the style's accent colour
     music: str = ""  # asset id
     music_volume: float = Field(default=0.14, ge=0.0, le=1.0)
@@ -177,6 +190,11 @@ class Edit(BaseModel):
     @classmethod
     def _caption(cls, value: str) -> str:
         return value if value in CAPTION_PRESETS else "bold"
+
+    @field_validator("caption_place")
+    @classmethod
+    def _place(cls, value: str) -> str:
+        return value if value in CAPTION_PLACES else ""
 
     @field_validator("accent")
     @classmethod
@@ -207,6 +225,8 @@ class Reel(BaseModel):
     posts: list["Post"] = Field(default_factory=list)
     mode: str = "faceless"  # see VIDEO_MODES
     script: str = ""  # the creator's own words, spoken exactly as written (animated videos)
+    cast: list[Member] = Field(default_factory=list)  # who plays each speaker, in a place (cast.py)
+    recorded: list[str] = Field(default_factory=list)  # the voice each line was recorded with
     edit: Optional[Edit] = None  # None: made by the old prompt-only pipeline
     assets: list[Asset] = Field(default_factory=list)
     quality: str = ""  # last render: prototype | final

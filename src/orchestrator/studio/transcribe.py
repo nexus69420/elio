@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 from orchestrator import config
-from orchestrator.studio.media import extract_audio_f32
+from orchestrator.studio.media import extract_audio_f32, sound_only
 from orchestrator.studio.schemas import Word
 
 _models: dict[str, object] = {}
@@ -57,6 +57,67 @@ def transcribe(path: Path, language: str = "", *, timeout: float = 1800) -> tupl
     return [Word(**w) for w in data["words"]], data.get("language", language)
 
 
+def write_down(path: Path, language: str = "", seconds: float = 0) -> tuple[list[Word], str, str]:
+    """An uploaded recording as words, by ElevenLabs when it is connected and allowed, else on this computer. Only the
+    sound is sent. Returns (words, language, note); the note says why ElevenLabs did not do it."""
+    import asyncio
+
+    from orchestrator.studio import elevenlabs
+
+    note = ""
+    try:
+        wanted = config.settings.studio_whisper_model in ("", "auto") and elevenlabs.connected() and elevenlabs.subtitles_wanted()
+    except Exception:  # noqa: BLE001 - no Redis: this computer can still listen
+        wanted = False
+    if wanted:
+        try:
+            heard, spoken = asyncio.run(elevenlabs.listen(sound_only(path), seconds=seconds))
+            words = _tidy(heard)
+            if language == "en" and any("\u0900" <= c <= "\u097f" for w in words for c in w.text):
+                note = "You asked for English letters, and ElevenLabs writes Hindi in Hindi script."
+            elif words:
+                return words, spoken or language, ""
+            else:
+                note = "ElevenLabs heard no speech."
+        except elevenlabs.ElevenLabsError as exc:
+            note = str(exc)
+        note += " The subtitles were made on this computer instead."
+    return (*transcribe(path, language), note)
+
+
+def _tidy(heard: list[dict]) -> list[Word]:
+    """Words in order, none overlapping the one before."""
+    words: list[Word] = []
+    for w in sorted(heard, key=lambda w: w["start"]):
+        start = max(w["start"], words[-1].end if words else 0.0)
+        words.append(Word(text=w["text"].strip(), start=round(start, 3), end=round(max(w["end"], start + 0.04), 3)))
+    return words
+
+
+def _on_disk(name: str) -> bool:
+    """The model was downloaded before. Elio never starts a 1.5 GB download in the middle of an edit."""
+    from faster_whisper.utils import download_model
+
+    try:
+        return (Path(download_model(name, local_files_only=True)) / "model.bin").exists()
+    except Exception:  # noqa: BLE001 - not there
+        return False
+
+
+def _pick_model(audio, language: str):
+    """The model for this recording, and its language."""
+    choice = config.settings.studio_whisper_model or "auto"
+    if choice != "auto":
+        return _model(choice), language
+    small = _model("small")
+    if not language:
+        language, _, _ = small.detect_language(audio, vad_filter=True)
+    if language == "en" or not _on_disk("medium"):
+        return small, language
+    _models.pop("small", None)
+    return _model("medium"), language
+
+
 def _number_tail(prev: str, text: str) -> bool:
     """Whisper sometimes splits a number at its thousands separator or decimal point."""
     return bool(prev) and prev[-1].isdigit() and len(text) > 1 and text[0] in ",." and text[1].isdigit()
@@ -67,7 +128,7 @@ def transcribe_here(path: Path, language: str = "") -> tuple[list[Word], str]:
     audio = extract_audio_f32(path)
     if audio.size < 1600:
         raise TranscribeError("The recording is too short to transcribe.")
-    model = _model(config.settings.studio_whisper_model or "small")
+    model, language = _pick_model(audio, language)
     segments, info = model.transcribe(audio, word_timestamps=True, language=language or None,
                                       vad_filter=True, vad_parameters={"min_silence_duration_ms": 300, "speech_pad_ms": 120},
                                       condition_on_previous_text=False)

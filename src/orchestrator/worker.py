@@ -54,11 +54,21 @@ def ingest_edit_job(self, reel_id: str) -> dict:
     return {"id": reel.id, "status": reel.status.value}
 
 
+@celery_app.task(name="studio.revoice", bind=True)
+def revoice_job(self, reel_id: str) -> dict:
+    from orchestrator.studio.editor_pipeline import revoice
+
+    reel = asyncio.run(revoice(reel_id))
+    return {"id": reel.id, "status": reel.status.value}
+
+
 @celery_app.task(name="studio.preview_looks", bind=True)
 def preview_looks_job(self, reel_id: str) -> int:
     from orchestrator.studio import store
-    from orchestrator.studio.editor_pipeline import source_duration
+    from orchestrator.studio.editor_pipeline import cut_out_later, source_duration
     from orchestrator.studio.looks import preview
+
+    cut_out_later(reel_id)  # some of the looks drawn below need it
 
     reel = store.reel_store.get(reel_id)
     if reel is None or reel.edit is None or not reel.edit.words:

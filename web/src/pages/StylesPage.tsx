@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Volume2, VolumeX, X } from "lucide-react";
-import { API, api, errorText, StudioStyle } from "../api";
+import { API, api, type Art, errorText, type Character, StudioStyle } from "../api";
+import { artOf, asMember, sendCastHome, useCast } from "../components/cast/cast";
+import { CharacterDialog } from "../components/cast/CharacterDialog";
+import { Portrait } from "../components/cast/Portrait";
 import { Dialog, EmptyState, Segmented } from "../components/ui";
 import { useWorkspace } from "../workspace/WorkspaceContext";
 import { StylesHead } from "./styles/StylesHead";
 
 const GROUPS = [
   { id: "edit", label: "Edit my video", about: "For a video of you talking. Elio cuts it, frames you, and adds the graphics and captions." },
-  { id: "host", label: "Animated hosts", about: "A drawn presenter says your script, or your recording, to camera. No filming." },
-  { id: "world", label: "Animated stories", about: "Characters act your script out in their own world. No filming, no host." },
+  { id: "host", label: "Characters", about: "One cast in one art style. Pick one to three, rename and dress them, then choose where they are." },
+  { id: "cast3d", label: "3D characters", about: "A small 3D cast, box pet included. Pick one or two, rename and recolour them, then choose where they are." },
+  { id: "motion", label: "Motion graphics", about: "No characters: big moving type, drawn explanations and told-in-messages stories." },
+  { id: "world", label: "Other art styles", about: "Paper, stick, pixel and 3D story worlds, each with its own characters." },
 ];
 const groupOf = (s: StudioStyle) => (s.mine ? "mine" : s.recipe?.section || "");
-const NEEDS: Record<string, string> = { edit: "Needs a video of you", host: "Needs a script or a recording", world: "Needs a script or a recording" };
+const NEEDS: Record<string, string> = { edit: "Needs a video of you", host: "Needs a script or a recording", cast3d: "Needs a script or a recording", motion: "Needs a script or a recording", world: "Needs a script or a recording" };
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -88,6 +93,29 @@ function StyleDetail({ style, onClose, onUse }: { style: StudioStyle; onClose: (
   );
 }
 
+/** The cast behind a group of places. */
+function CastShelf({ art, onUse }: { art: Art; onUse: () => void }) {
+  const { cast, reload } = useCast();
+  const [open, setOpen] = useState<Character | null>(null);
+  const [hover, setHover] = useState("");
+  return (
+    <>
+      <div className="cast-shelf">
+        {cast?.characters.filter((c) => c.art === art).map((c) => (
+          <button key={c.id} type="button" onClick={() => setOpen(c)} onMouseEnter={() => setHover(c.id)} onMouseLeave={() => setHover("")}>
+            <Portrait who={c} live={hover === c.id && !calm()} />
+            <strong>{c.name}</strong>
+            <span className="muted">{c.about}</span>
+          </button>
+        ))}
+      </div>
+      <h3>Places</h3>
+      {open && cast && <CharacterDialog cast={cast} member={asMember(open)} action={(n) => `Make a video with ${n}`} onKept={reload} onClose={() => setOpen(null)}
+        onUse={(m) => { sendCastHome([m]); onUse(); }} />}
+    </>
+  );
+}
+
 export function StylesPage() {
   const { setPage, setPickedStyle } = useWorkspace();
   const [styles, setStyles] = useState<StudioStyle[] | null>(null);
@@ -139,6 +167,7 @@ export function StylesPage() {
         <section key={g.id} className="cat-group">
           <h2>{g.label}</h2>
           <p className="muted">{g.about}{NEEDS[g.id] && <span className="cat-needs">{NEEDS[g.id]}</span>}</p>
+          {artOf(g.id) && !query && <CastShelf art={artOf(g.id)!} onUse={() => { setPickedStyle(g.styles[0].id); setPage("home"); }} />}
           <div className="cat-grid">{g.styles.map((s) => <StyleCard key={s.id} style={s} onOpen={() => setOpen(s)} />)}</div>
         </section>
       )) : (

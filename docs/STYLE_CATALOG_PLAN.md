@@ -163,9 +163,22 @@ never read by the engine. They were replaced, not patched.
 
 - **Edit my video (10 styles):** each has its own way of drawing the creator (`studio/looks/`). The speaker's face and
   outline are found on this computer, so captions stay off the face and graphics can go behind it.
-- **Animated hosts (3) and animated stories (7):** characters act out a script or a recording (`studio/worlds.py`,
-  `worlds2d.py`, `worlds3d.py`). They are separate from the styles for uploaded videos.
+- **Characters:** one cast of eight in one art style (`studio/cast.py`, `world2d_js/cast.js`). A creator picks one to three,
+  renames them, changes outfit, colour and voice, and puts them in any of eight places (`places.js`). A changed character is
+  kept for the next video. In the editor anyone can be swapped, and lines are read again when the voice changes.
+- **Other art styles (8):** 3D, paper, stick, pixel and the pocket creature, each with its own characters (`studio/worlds.py`,
+  `worlds2d.py`, `worlds3d.py`).
 - **One editor:** every new video, animated ones included, opens in the same editor. Picking a style cuts the video again.
 - **The first 30** are retired: hidden from the catalogue, still working for videos already made with them.
 - **Renderer:** still HyperFrames, with three.js for the 3D stories.
 - **Previews:** `python -m orchestrator.studio.examples` renders any that are out of date.
+
+### 3D characters
+
+A second cast in its own group, drawn in 3D: Dabbu (the box pet), Momo, Nila, Kiki, Bolt and Kabir. It works like the
+drawn cast (pick, rename, recolour, voice, keep for later) with one extra to wear instead of an outfit, one or two in a
+video, and two places: Desk Pet and Night Desk. The two casts never share a video (`art` in `cast.py`); switching a
+video from one group to the other puts the new group's characters in and records the lines again.
+
+Dabbu is Elio's own answer to the talking desk-pet videos people make about AI tools. It is not Anthropic's Claude Code
+mascot, which is their trademark: do not ship that character, its name or a copy of it.

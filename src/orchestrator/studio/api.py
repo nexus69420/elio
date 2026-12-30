@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import json
+import re
+import shutil
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from pydantic import BaseModel, Field, ValidationError
 
 from orchestrator.audit import audit_log
 from orchestrator.auth import require_actor
+from orchestrator.studio import cast as cast_mod
 from orchestrator.studio import composition, publishing, render, social
 from orchestrator.studio.crew import CrewUpdate, studio_crew
 from orchestrator.studio import store as store_mod
@@ -53,6 +57,81 @@ async def style_preview(style_id: str) -> HTMLResponse:
     if not is_style(style_id):
         raise HTTPException(404, "Unknown style")
     return HTMLResponse(composition.preview_html(style_id))
+
+
+# ---------------------------------------------------------------- characters
+
+@router.get("/characters")
+async def studio_characters() -> dict:
+    """The cast: Elio's own characters, the creator's changed ones, and what they can wear."""
+    return {"characters": [*cast_mod.mine(), *cast_mod.built_in()],
+            "outfits": [{"id": k, "name": v, "art": art} for art in ("2d", "3d") for k, v in cast_mod.outfits_of(art).items()],
+            "most": {"2d": cast_mod.MOST, "3d": cast_mod.MOST_3D}}
+
+
+@router.post("/characters")
+async def keep_character(body: cast_mod.Member) -> dict:
+    return cast_mod.keep(body)
+
+
+@router.put("/characters/{char_id}")
+async def change_character(char_id: str, body: cast_mod.Member) -> dict:
+    try:
+        return cast_mod.keep(body, char_id)
+    except KeyError:
+        raise HTTPException(404, "Character not found") from None
+
+
+@router.delete("/characters/{char_id}")
+async def remove_character(char_id: str) -> dict:
+    try:
+        cast_mod.remove(char_id)
+    except KeyError:
+        raise HTTPException(404, "Character not found") from None
+    return {"removed": char_id}
+
+
+@router.post("/characters/{char_id}/restore")
+async def restore_character(char_id: str) -> dict:
+    try:
+        cast_mod.remove(char_id, hidden=False)
+    except KeyError:
+        raise HTTPException(404, "Character not found") from None
+    return {"restored": char_id}
+
+
+@router.get("/characters/portrait", response_class=HTMLResponse)
+async def character_portrait(art: str = "2d") -> HTMLResponse:
+    """A page that draws one character, or for 3D any number of them. The picker tells it who and what they wear."""
+    from orchestrator.studio import worlds2d, worlds3d
+
+    if art == "3d":
+        return HTMLResponse(worlds3d.portraits())
+
+    return HTMLResponse(worlds2d.portrait(cast_mod.Member(character="nora")))
+
+
+@router.post("/characters/voice")
+async def character_voice(body: cast_mod.Member) -> Response:
+    """A short line in a character's voice."""
+    import tempfile
+
+    from orchestrator.studio import elevenlabs, voice
+
+    if voice.engine() == "elevenlabs":
+        try:
+            return Response(await elevenlabs.preview(body.full().say_eleven(voice.is_hindi(body.full().name))[0]), media_type="audio/mpeg")
+        except elevenlabs.ElevenLabsError as exc:
+            raise HTTPException(502, str(exc)) from None
+    if voice.resolve_provider() != "say":
+        raise HTTPException(409, "Voices need the Narrator switched on, on a Mac.")
+    with tempfile.TemporaryDirectory(prefix="elio-voice-") as tmp:
+        out = Path(tmp) / "voice.wav"
+        try:
+            await run_in_threadpool(voice.sample, body, out)
+        except (OSError, subprocess.SubprocessError):
+            raise HTTPException(502, "That voice could not be played.") from None
+        return Response(out.read_bytes(), media_type="audio/wav")
 
 
 # ---------------------------------------------------------------- crew (Agents page)
@@ -100,6 +179,90 @@ def _platform(platform: str) -> str:
     if platform not in social.PLATFORMS:
         raise HTTPException(404, "Unknown platform")
     return platform
+
+
+class SpellingBody(BaseModel):
+    was: str = Field(min_length=1, max_length=200)
+    now: str = Field(min_length=1, max_length=200)
+
+
+@router.get("/spellings")
+async def spellings_list() -> dict[str, str]:
+    from orchestrator.studio import spellings
+
+    return spellings.remembered()
+
+
+@router.post("/spellings")
+async def spellings_add(body: SpellingBody, actor: str = Depends(require_actor)) -> dict[str, str]:
+    """Write a word this way in every new upload."""
+    from orchestrator.studio import spellings
+
+    try:
+        known = spellings.remember(body.was, body.now)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    audit_log.record(actor=actor, action="studio.spelling.remember", resource_type="spelling", resource_id="list")
+    return known
+
+
+@router.delete("/spellings")
+async def spellings_remove(was: str, actor: str = Depends(require_actor)) -> dict[str, str]:
+    from orchestrator.studio import spellings
+
+    audit_log.record(actor=actor, action="studio.spelling.forget", resource_type="spelling", resource_id="list")
+    return spellings.forget(was)
+
+
+@router.get("/elevenlabs")
+async def elevenlabs_status() -> dict:
+    from orchestrator.studio import elevenlabs
+
+    return elevenlabs.public_view()
+
+
+class SubtitlesBody(BaseModel):
+    on: bool
+
+
+@router.put("/elevenlabs/subtitles")
+async def elevenlabs_subtitles(body: SubtitlesBody, actor: str = Depends(require_actor)) -> dict:
+    """Whether the sound of uploads may be sent to ElevenLabs for subtitles."""
+    from orchestrator.studio import elevenlabs
+
+    audit_log.record(actor=actor, action=f"studio.elevenlabs.subtitles.{'on' if body.on else 'off'}", resource_type="elevenlabs", resource_id="account")
+    return elevenlabs.set_subtitles(body.on)
+
+
+@router.get("/elevenlabs/voices")
+async def elevenlabs_voices() -> list[dict]:
+    """Voices to pick from, or none when ElevenLabs is not what reads new videos."""
+    from orchestrator.studio import elevenlabs, voice
+
+    if voice.engine() != "elevenlabs":
+        return []
+    try:
+        return await elevenlabs.voices()
+    except elevenlabs.ElevenLabsError as exc:
+        raise HTTPException(502, str(exc)) from None
+
+
+@router.post("/elevenlabs/connect")
+async def elevenlabs_connect(actor: str = Depends(require_actor)) -> dict:
+    from orchestrator.studio import elevenlabs
+
+    url = elevenlabs.start()
+    audit_log.record(actor=actor, action="studio.elevenlabs.connect", resource_type="elevenlabs", resource_id="account")
+    return {"url": url}
+
+
+@router.delete("/elevenlabs")
+async def elevenlabs_disconnect(actor: str = Depends(require_actor)) -> dict:
+    from orchestrator.studio import elevenlabs
+
+    view = await elevenlabs.disconnect()
+    audit_log.record(actor=actor, action="studio.elevenlabs.disconnect", resource_type="elevenlabs", resource_id="account")
+    return view
 
 
 @router.get("/social")
@@ -354,9 +517,11 @@ async def create_project(
     prompt: str = Form(""),
     script: str = Form(""),
     language: str = Form(""),
+    cast: str = Form(""),
     file: Optional[UploadFile] = File(None),
     broll: list[UploadFile] = File(default=[]),
     music: Optional[UploadFile] = File(None),
+    track: str = Form(""),
     actor: str = Depends(require_actor),
 ) -> Reel:
     """Start any kind of video: your talking head, a voice recording, a prompt, or a prompt plus B-roll."""
@@ -372,6 +537,10 @@ async def create_project(
     if mode in ("voiceover", "faceless", "broll") and recipe is not None and recipe.look:
         raise HTTPException(422, "That style edits a video of you talking. Pick an animated one instead.")
     animated = bool(recipe is not None and recipe.world)
+    try:
+        members = [cast_mod.Member(**m) for m in json.loads(cast or "[]")][:cast_mod.MOST] if animated else []
+    except (ValueError, TypeError, ValidationError):
+        raise HTTPException(422, "Pick the characters again") from None
     if animated and mode in ("faceless", "broll"):
         if len(script.strip()) > 6000:
             raise HTTPException(422, "Keep the script under 6,000 characters (about six minutes).")
@@ -393,7 +562,7 @@ async def create_project(
     if mode == "broll" and len(prompt.strip()) < 3:
         raise HTTPException(422, "Describe the story the B-roll should tell")
     title = prompt.strip() or Path(file.filename or "My video").stem if file else prompt.strip()
-    reel = Reel(prompt=(title or "My video")[:4000], style=style, mode=mode, script=script.strip() if animated else "",
+    reel = Reel(prompt=(title or "My video")[:4000], style=style, mode=mode, script=script.strip() if animated else "", cast=members,
                 status=ReelStatus.ingesting, stage_detail="Uploading")
     reel.edit = Edit(language=language.strip()[:8])
     project = store_mod.project_dir(reel.id)
@@ -415,6 +584,12 @@ async def create_project(
         if music is not None:
             raw = await run_in_threadpool(_save_upload, music, uploads)
             reel.assets.append(Asset(kind="audio", role="music", name=raw.name, path=f"uploads/{raw.name}"))
+        elif track:
+            from orchestrator.studio import music as music_mod
+
+            if track not in music_mod.TRACKS:
+                raise HTTPException(422, "Unknown music track")
+            await run_in_threadpool(music_mod.add_track, reel.assets, project, track)
     except media.MediaError as exc:
         raise HTTPException(422, str(exc)) from None
     reel = store_mod.reel_store.save(reel)
@@ -438,17 +613,21 @@ def _touch(reel: Reel) -> Reel:
     if reel.status in (ReelStatus.review, ReelStatus.approved, ReelStatus.rejected, ReelStatus.failed):
         reel.status = ReelStatus.editing
         reel.stage_detail = "Edited since the last render"
+    reel.error = ""
     return store_mod.reel_store.save(reel)
 
 
 class EditBody(BaseModel):
     edit: Edit
     style: str = ""
+    base: str = ""  # updated_at of the version this was made from
 
 
 @router.put("/reels/{reel_id}/edit", response_model=Reel)
 async def save_edit(reel_id: str, body: EditBody) -> Reel:
     reel = _editable(reel_id)
+    if body.base and body.base != reel.updated_at:  # another window saved since: never write an old copy over it
+        raise HTTPException(412, "This video was changed somewhere else")
     if body.style:
         if not is_style(body.style):
             raise HTTPException(422, "Unknown style")
@@ -462,12 +641,194 @@ async def save_edit(reel_id: str, body: EditBody) -> Reel:
     if body.edit.music and body.edit.music not in ids:
         body.edit.music = ""
     body.edit.source = reel.edit.source
-    reel.edit = body.edit
     from orchestrator.studio import edit as edit_mod
+
+    try:
+        edit_mod.check_lines(body.edit)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    reel.edit = body.edit
     from orchestrator.studio.editor_pipeline import source_duration
 
     reel.duration_sec = edit_mod.build_timeline(reel.edit, source_duration(reel)).total
     return _touch(reel)
+
+
+class ScriptLine(BaseModel):
+    id: str = ""  # empty = a new line
+    say: str = Field(max_length=600)
+    speaker: Optional[int] = Field(default=None, ge=0, lt=3)
+
+
+class ScriptBody(BaseModel):
+    lines: list[ScriptLine] = Field(min_length=1, max_length=80)
+    base: str = ""
+
+
+@router.put("/reels/{reel_id}/script", response_model=Reel)
+async def save_script(reel_id: str, body: ScriptBody, actor: str = Depends(require_actor)) -> Reel:
+    """Change what is said, line by line, and record it again."""
+    from orchestrator.studio import edit as edit_mod
+    from orchestrator.studio.editor_pipeline import can_rewrite, in_place, seat
+
+    reel = _editable(reel_id)
+    if body.base and body.base != reel.updated_at:
+        raise HTTPException(412, "This video was changed somewhere else")
+    if not can_rewrite(reel):
+        raise HTTPException(409, "The words come from a real recording, so they can be cut but not rewritten")
+    if sum(len(ln.say) for ln in body.lines) > 6000:
+        raise HTTPException(422, "Keep the script under 6,000 characters (about six minutes).")
+    try:
+        changed = edit_mod.set_script(reel.edit, [ln.model_dump() for ln in body.lines])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if not changed:
+        return reel
+    if in_place(reel):
+        reel.cast = seat(reel)
+    reel = _touch(reel)
+    reel.recorded = ["changed"]
+    audit_log.record(actor=actor, action="studio.edit.script", resource_type="reel", resource_id=reel.id)
+    return _record(reel)
+
+
+class WriteBody(BaseModel):
+    idea: str = Field(min_length=3, max_length=4000)
+    style: str
+    seconds: int = Field(default=30, ge=10, le=120)
+    language: Literal["", "english", "hinglish", "hindi"] = ""
+    names: list[str] = Field(default=[], max_length=3)
+
+
+WRITE_IN = {"english": "Write it in English.", "hinglish": "Write it in Hinglish: natural spoken Hindi mixed with English, all in English letters.",
+            "hindi": "Write it in Hindi, in Devanagari script."}
+
+
+@router.post("/script")
+async def write_script(body: WriteBody) -> dict:
+    """Turn an idea into a script the creator can read and change before anything is made."""
+    from orchestrator.studio.storyboard import write_storyboard
+
+    if not is_style(body.style):
+        raise HTTPException(422, "Unknown style")
+    if llm_mod.llm_client.stub:
+        raise HTTPException(422, "Elio needs an AI model to write a script. Paste your own script, or connect a model in Settings.")
+    brief = " ".join(filter(None, [body.idea.strip(), WRITE_IN.get(body.language, ""), f"The video is about {body.seconds} seconds long."]))
+    names = [n.strip()[:20] for n in body.names if n.strip()]
+    try:
+        board = await write_storyboard(brief, body.style, seconds=body.seconds, **({"names": names} if names else {}))
+    except Exception as exc:  # noqa: BLE001 - model errors are shown to the creator
+        raise HTTPException(502, f"The script could not be written: {str(exc)[:300]}") from None
+    many = len({s.speaker for s in board.scenes}) > 1
+    rows = []
+    for s in board.scenes:
+        who = (names[s.speaker] if s.speaker < len(names) else s.name) or f"Speaker {s.speaker + 1}"
+        said = re.sub(r"\s+", " ", s.voiceover).strip()
+        rows.append(f"{who}: {said}" if many else said)
+    return {"title": board.title, "script": "\n".join(rows)}
+
+
+class TrackBody(BaseModel):
+    track: str
+
+
+@router.get("/music")
+async def music_list() -> list[dict[str, str]]:
+    from orchestrator.studio import music
+
+    return music.public()
+
+
+@router.post("/reels/{reel_id}/music", response_model=Reel)
+async def use_track(reel_id: str, body: TrackBody) -> Reel:
+    """Put one of Elio's own tracks under the video."""
+    from orchestrator.studio import music
+
+    reel = _editable(reel_id)
+    try:
+        track = await run_in_threadpool(music.add_track, reel.assets, store_mod.project_dir(reel.id), body.track)
+    except KeyError:
+        raise HTTPException(404, "Track not found") from None
+    reel.edit.music = track.id
+    return _touch(reel)
+
+
+@router.post("/reels/{reel_id}/copy", response_model=Reel)
+async def copy_reel(reel_id: str, actor: str = Depends(require_actor)) -> Reel:
+    """Another version to try things on; the first one stays as it is."""
+    reel = _editable(reel_id)
+    if not reel.edit.words:
+        raise HTTPException(409, "There is nothing to copy yet")
+    fresh = Reel(prompt="copy")
+    title = reel.name or (reel.post_kit or {}).get("title") or (reel.storyboard.title if reel.storyboard else "") or reel.prompt
+    copy = reel.model_copy(deep=True, update={
+        "id": fresh.id, "media_token": fresh.media_token, "created_at": fresh.created_at, "name": f"{title[:110]} (copy)", "posts": [], "video_path": "",
+        "quality": "", "review": {}, "post_kit": {}, "status": ReelStatus.editing, "stage_detail": "Ready to edit", "error": ""})
+    await run_in_threadpool(shutil.copytree, store_mod.project_dir(reel.id), store_mod.project_dir(copy.id), dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns("renders", "covers", "cover.jpg", "uploads"))
+    copy = store_mod.reel_store.save(copy)
+    audit_log.record(actor=actor, action="studio.reel.copy", resource_type="reel", resource_id=copy.id)
+    return copy
+
+
+class CastBody(BaseModel):
+    cast: list[cast_mod.Member] = Field(min_length=1, max_length=cast_mod.MOST)
+
+
+@router.put("/reels/{reel_id}/cast", response_model=Reel)
+async def save_cast(reel_id: str, body: CastBody) -> Reel:
+    """Change who is in the video: their names, clothes and voices, or the character altogether."""
+    from orchestrator.studio.editor_pipeline import in_place, seat, spoken_by
+
+    reel = _editable(reel_id)
+    if not in_place(reel):
+        raise HTTPException(409, "Only videos with characters you can pick have a cast")
+    reel.recorded = reel.recorded or spoken_by(reel)  # a video from before the cast keeps its voice until someone changes it
+    reel.cast = body.cast
+    reel.cast = seat(reel)  # nobody who speaks can be left out
+    return _spoken(_touch(reel))
+
+
+@router.post("/reels/{reel_id}/voices", response_model=Reel)
+async def record_voices(reel_id: str) -> Reel:
+    """Read the lines again after giving them to someone else."""
+    return _spoken(_editable(reel_id))
+
+
+class ReadWithBody(BaseModel):
+    engine: Literal["elevenlabs", "say"]
+
+
+@router.put("/reels/{reel_id}/voices", response_model=Reel)
+async def read_with(reel_id: str, body: ReadWithBody, actor: str = Depends(require_actor)) -> Reel:
+    """Read this whole video again with ElevenLabs, or with the Mac's voices."""
+    from orchestrator.studio import elevenlabs
+    from orchestrator.studio.editor_pipeline import can_rewrite
+
+    reel = _editable(reel_id)
+    if not can_rewrite(reel):
+        raise HTTPException(409, "Only videos Elio reads aloud can change voices")
+    if body.engine == "elevenlabs" and not elevenlabs.connected():
+        raise HTTPException(409, "Connect ElevenLabs on the Accounts page first")
+    reel.voice, reel.recorded = body.engine, ["changed"]
+    audit_log.record(actor=actor, action="studio.edit.voices", resource_type="reel", resource_id=reel.id)
+    return _record(reel)
+
+
+def _spoken(reel: Reel) -> Reel:
+    """Record the lines again when they are now said by someone with another voice."""
+    from orchestrator.studio.editor_pipeline import needs_voices
+
+    return _record(reel) if needs_voices(reel) else reel
+
+
+def _record(reel: Reel) -> Reel:
+    from orchestrator.worker import revoice_job
+
+    reel.status, reel.stage_detail = ReelStatus.ingesting, "Recording the new voices"
+    reel = store_mod.reel_store.save(reel)
+    revoice_job.delay(reel.id)
+    return reel
 
 
 class AskBody(BaseModel):
@@ -478,18 +839,23 @@ class AskBody(BaseModel):
 async def ask_editor(reel_id: str, body: AskBody, actor: str = Depends(require_actor)) -> dict:
     """The Editor agent applies a plain-words change."""
     from orchestrator.studio import edit as edit_mod
+    from orchestrator.studio.editor_pipeline import can_rewrite, in_place
 
     reel = _editable(reel_id)
     agent = studio_crew.get("editor")
+    before = [w.text for w in reel.edit.words]
     try:
         changed, summary = await edit_mod.apply_note(reel.edit, body.note, reel.assets, agent["instructions"],
-                                                     agent["model"])
+                                                     agent["model"], rewrite=can_rewrite(reel), characters=in_place(reel))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     except Exception as exc:  # noqa: BLE001 - model errors are shown to the creator
         raise HTTPException(502, f"The Editor agent failed: {str(exc)[:300]}") from None
     reel = _touch(reel)
     audit_log.record(actor=actor, action="studio.edit.ask", resource_type="reel", resource_id=reel.id)
+    if [w.text for w in reel.edit.words] != before:  # new words need a new recording
+        reel.recorded = ["changed"]
+        reel = _record(reel)
     return {"reel": reel.model_dump(), "summary": summary, "changed": changed}
 
 
@@ -497,7 +863,7 @@ async def ask_editor(reel_id: str, body: AskBody, actor: str = Depends(require_a
 async def redirect_edit(reel_id: str, style_too: bool = False) -> Reel:
     """Ask the Director for a fresh storyboard (layouts, cards, camera) over the same cut."""
     from orchestrator.studio import edit as edit_mod
-    from orchestrator.studio.editor_pipeline import apply_recipe_defaults, generated, source_asset, study_speaker
+    from orchestrator.studio.editor_pipeline import adopt_cutout, apply_recipe_defaults, generated, source_asset, study_speaker
 
     reel = _editable(reel_id)
     director = studio_crew.get("director")
@@ -508,10 +874,19 @@ async def redirect_edit(reel_id: str, style_too: bool = False) -> Reel:
                                                 director["instructions"], director["model"])
     source = source_asset(reel)
     if recipe is not None and recipe.look and reel.mode == "talking_head" and source is not None and not source.face:
-        await run_in_threadpool(study_speaker, store_mod.project_dir(reel.id), source)  # a video from before looks existed
+        from orchestrator.worker import preview_looks_job
+
+        await run_in_threadpool(study_speaker, store_mod.project_dir(reel.id), source, False)  # a video from before looks existed
+        preview_looks_job.delay(reel.id)  # the cut-out follows; it takes too long to wait for here
+    adopt_cutout(store_mod.project_dir(reel.id), source)
+    from orchestrator.studio.editor_pipeline import in_place, seat
+
+    if in_place(reel):
+        reel.cast = seat(reel)
     if style_too:  # the caption, grade and sound settings follow the style as well
         apply_recipe_defaults(reel.edit, recipe, generated_voice=generated(reel))
-    return _touch(reel)
+    reel = _touch(reel)
+    return _spoken(reel) if reel.recorded else reel  # another cast has other voices
 
 
 @router.post("/reels/{reel_id}/assets", response_model=Reel)
@@ -769,6 +1144,17 @@ async def example_media(name: str):
     return FileResponse(target, headers={"Cache-Control": "public, max-age=86400"})
 
 
+@media_router.get("/music/{track_id}.wav")
+async def music_file(track_id: str):
+    """One of Elio's own tracks, to listen to before choosing it."""
+    from orchestrator.studio import music
+
+    try:
+        return FileResponse(await run_in_threadpool(music.file_for, track_id), media_type="audio/wav", headers={"Cache-Control": "public, max-age=86400"})
+    except KeyError:
+        raise HTTPException(404, "Not found") from None
+
+
 @media_router.get("/lab/{lab_id}/{token}/{path:path}")
 async def lab_media(lab_id: str, token: str, path: str):
     """The contact sheet and its frames (signed like the reel media URLs)."""
@@ -804,7 +1190,7 @@ def _make_cover(reel: Reel, root: Path) -> None:
 
 
 @media_router.get("/{reel_id}/{token}/{path:path}")
-async def studio_media(reel_id: str, token: str, path: str):
+async def studio_media(reel_id: str, token: str, path: str, save: str = ""):
     from orchestrator.studio import footage
     from orchestrator.studio.editor_pipeline import source_duration
     from orchestrator.studio.media import ensure_sfx
@@ -844,5 +1230,8 @@ async def studio_media(reel_id: str, token: str, path: str):
         raise HTTPException(404, "Not found")
     # the preview runs in a sandboxed frame with no origin of its own, and 3D scenes read pictures as textures;
     # the address already carries this video's secret token
+    if save:  # the Download button: the browser keeps it under this name
+        name = re.sub(r"[^\w\u0900-\u097F \-]", "", save).strip()[:80] or reel.id
+        return FileResponse(target, filename=f"{name}{target.suffix}", content_disposition_type="attachment")
     return FileResponse(target, headers={"Access-Control-Allow-Origin": "*"})
 

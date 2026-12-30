@@ -1,10 +1,12 @@
 /* Runs one world: the in-world screen, then a draw(t) that depends on t and nothing else. */
 const INKS = {
   "night-desk": { bg: ["#24337e", "#3a2f86"], ink: "#f4f1ff", dim: "#93a0d8", card: "#ffffff14", good: "#58e0a4" },
+  "desk-pet": { bg: ["#22403f", "#2f5f58"], ink: "#fff8ea", dim: "#a9cbc0", card: "#ffffff1a", good: "#7be0a4" },
   "ink-room": { bg: ["#fffaf0", "#fff0d6"], ink: "#2b1f2e", dim: "#9a7f74", card: "#2b1f2e12", good: "#2f9e6e" },
   "block-town": { bg: ["#29406b", "#1f3157"], ink: "#fff6e4", dim: "#a9c0e8", card: "#ffffff1c", good: "#7be08f" },
   dilemma: { bg: ["#fdf6ea", "#f6e6cf"], ink: "#2a1d2b", dim: "#94807a", card: "#2a1d2b10", good: "#2f9e6e" },
 };
+const BLANK = { headline: "", highlight: "", items: [], stat: "", kicker: "", icon: "", settle: 0 };
 const paths = {};
 function iconShapes(markup) { // the icon's lines as canvas paths, so nothing has to load
   if (paths[markup]) return paths[markup];
@@ -64,14 +66,14 @@ function boardAt(c, b, u, D, media) { // u: seconds since the beat began
   }
   const room = h - y - pad * 0.7, mark = b.headline.split(" ").length < 7 || tall ? b.icon : "", big = mark ? Math.min(room * 0.42, w * 0.34) : 0;
   if (mark) show(0, (q) => { const cx = w / 2, cy = y + big / 2; g.fillStyle = k.card; g.beginPath(); g.arc(cx, cy, big * 0.56 * q, 0, 7); g.fill(); icon(g, mark, cx - big * 0.31, cy - big * 0.31, big * 0.62, D.hot, 1.9); });
-  if (b.headline) show(0.1, () => { const lines = tall ? 4 : mark ? 2 : 4, width = w - pad * 2, top = y + (big ? big + w * 0.05 : 0), r = wrap(g, b.headline, width, w * (mark ? 0.125 : 0.16), lines), used = r.rows.length * r.size * 1.12; head(pad, top + Math.max(0, (h - pad * 0.6 - top - used) / 2), width, r.size, lines, "center"); });
+  if (b.headline) show(0.1, () => { const lines = tall ? 4 : mark ? 2 : 4, width = w - pad * 2, top = y + (big ? big + w * 0.05 : 0), r = wrap(g, b.headline, width, Math.min(w * (mark ? 0.125 : 0.16), (h - top - pad * 0.6) / lines / 1.12), lines), used = r.rows.length * r.size * 1.12; head(pad, top + Math.max(0, (h - pad * 0.6 - top - used) / 2), width, r.size, lines, "center"); });
 }
 
 function play(D, tl) {
   const W = WORLDS[D.world], canvas = document.getElementById("w3"); Object.assign(LOOK, W.look); inkLine.uniforms.w.value = LOOK.line || 0;
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, canvas.width / canvas.height, 1, 180), eye = lens(canvas, scene, camera, W.lens), S = { scene, camera, r: eye.r };
   if (!D.acts.length) return; W.build(S, D);
-  S.actors.forEach((a, i) => { a.seed = i * 1.7 + 0.6; const o = a.o; a.headPos = a.root.position.clone(); a.headPos.y += (a.hipY || 0) + (o.creature ? o.creature.lift : o.chest.h + 0.04) + (o.block ? 0.85 : o.creature ? 0.3 : o.head.h * 0.86); });
+  S.actors.forEach((a, i) => { a.seed = i * 1.7 + 0.6; const o = a.o; a.headPos = a.root.position.clone(); a.headPos.y += a.root.scale.y * ((a.hipY || 0) + (o.creature ? o.creature.lift : o.chest.h + 0.04) + (o.block ? 0.85 : o.creature ? 0.3 : o.head.h * 0.86)); });
   const toward = (rig, point, most) => { // cheat towards the lens, as stage actors do, so faces stay readable
     const h = rig.headPos, d = point.clone().sub(h), c = camera.position.clone().sub(h), a = Math.atan2(c.x, c.z), y = a + clamp(Math.atan2(d.x, d.z) - a, -most, most), r = Math.max(Math.hypot(d.x, d.z), 1.5); return h.clone().add(V(Math.sin(y) * r, d.y, Math.cos(y) * r));
   };
@@ -95,15 +97,17 @@ function play(D, tl) {
     camera.position.set(pos.x + sway(t * 0.7, 3) * hand, pos.y + sway(t * 0.8, 9) * hand, pos.z); camera.up.set(0, 1, 0); camera.fov = fov; camera.updateProjectionMatrix(); camera.lookAt(to.x + sway(t * 0.6, 5) * hand, to.y + sway(t * 0.9, 2) * hand, to.z); camera.updateMatrixWorld();
     W.tick && W.tick(S, t, D, shot, beat, aim);
     S.actors.forEach((a, i) => { perform(a, D.acts[i], t, aim, W.snap || 1); a.legs && stepLegs(a, null); });
-    const u = t - beat.s, m = media[n], ok = m && m.ok, key = n + ":" + (ok ? (m.video ? u.toFixed(3) : Math.min(u, 4).toFixed(2)) : Math.min(u, beat.board.settle).toFixed(3)) + ok;
-    if (key !== board || dirty) { boardAt(S.panel.c, beat.board, u, D, ok ? m.el : null); S.panel.c.map.needsUpdate = true; board = key; }
+    const u = t - beat.s, hush = W.reads && !W.reads.includes(shot.cam), m = media[n], ok = !hush && m && m.ok, // a close shot would only show half the words
+      key = n + ":" + (ok ? (m.video ? u.toFixed(3) : Math.min(u, 4).toFixed(2)) : Math.min(u, beat.board.settle).toFixed(3)) + ok + hush;
+    if (key !== board || dirty) { boardAt(S.panel.c, hush ? BLANK : beat.board, u, D, ok ? m.el : null); S.panel.c.map.needsUpdate = true; board = key; }
     dirty = false; eye.draw(focus, soft);
   }
   const ready = Promise.all([document.fonts ? document.fonts.load(`800 60px ${FONT}`, "Aa अक ₹").catch(() => 0) : 0, ...media.map((m) => m && m.ready)]).then(() => { dirty = true; draw(Math.max(last, 0)); });
   window.addEventListener("hf-seek", (e) => { // the renderer waits for this before it takes the frame
     const t = e.detail.time, b = find(D.beats, t), m = media[D.beats.indexOf(b)];
-    draw(t); if (e.detail.waitUntil) e.detail.waitUntil(ready.then(() => (m && m.ok && m.video ? toFrame(m, t - b.s).then(() => { dirty = true; }) : 0)).then(() => draw(t)));
+    draw(t); if (e.detail.waitUntil) e.detail.waitUntil(ready.then(() => (m && m.ok && m.video ? toFrame(m, clipTime(b, m, t)).then(() => { dirty = true; }) : 0)).then(() => draw(t)));
   });
-  tl.to({ k: 0 }, { k: 1, duration: D.total, ease: "none", onUpdate: () => { const t = tl.time(), b = find(D.beats, t), m = media[D.beats.indexOf(b)]; if (m && m.ok && m.video && !window.__hfThreeTime) toFrame(m, t - b.s).then(() => { dirty = true; }); draw(t); } }, 0);
+  function clipTime(b, m, t) { const from = b.from || 0, left = (m.el.duration || 1e9) - from - 0.05; return from + (left > 0.2 ? (t - b.s) % left : 0); }  // starts where the creator said, and again when it runs out
+  tl.to({ k: 0 }, { k: 1, duration: D.total, ease: "none", onUpdate: () => { const t = tl.time(), b = find(D.beats, t), m = media[D.beats.indexOf(b)]; if (m && m.ok && m.video && !window.__hfThreeTime) toFrame(m, clipTime(b, m, t)).then(() => { dirty = true; if (tl.paused()) draw(tl.time()); }); draw(t); } }, 0);
   draw(0);
 }

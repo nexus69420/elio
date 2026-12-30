@@ -89,7 +89,7 @@ def test_the_catalogue_offers_only_the_new_styles():
     listed = list_styles()
     offered = [s for s in listed if not s.get("retired")]
     assert [s["id"] for s in offered[:len(SHELF)]] == list(SHELF)
-    assert {s["recipe"]["section"] for s in offered} == {"edit", "host", "world"}
+    assert {s["recipe"]["section"] for s in offered} == {"edit", "motion", "host", "cast3d", "world"}
     assert all("talking_head" not in s["recipe"]["modes"] for s in offered if s["recipe"]["kind"] == "world")
     assert all(s["recipe"]["modes"] == ["talking_head"] for s in offered if s["recipe"]["kind"] == "look")
     assert len({s["name"] for s in offered}) == len(offered)

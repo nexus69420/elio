@@ -231,7 +231,7 @@ def list_styles() -> list[dict[str, Any]]:
 
     recipes = load_all()
     out = []
-    order = {"edit": 0, "host": 1, "world": 2}
+    order = {"edit": 0, "motion": 1, "host": 2, "cast3d": 3, "world": 4}
     new = sorted((r for r in recipes.values() if r.look or r.world), key=lambda r: (order[r.section], SHELF.index(r.id) if r.id in SHELF else 99))
     for recipe in new:
         card = _face_of(recipe)

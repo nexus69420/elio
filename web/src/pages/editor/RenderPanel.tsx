@@ -1,6 +1,7 @@
-import { Check, Copy, Loader2, Scissors, Wand2, X } from "lucide-react";
+import { Check, Copy, Download, Loader2, Scissors, Wand2, X } from "lucide-react";
 import { PublishPanel } from "../../components/PublishPanel";
 import { useToast } from "../../components/ui";
+import { videoTitle } from "../../lib/videos";
 import type { LoadedEditor } from "./useEditor";
 
 export function RenderPanel({ ed, onRender, onWatch }: { ed: LoadedEditor; onRender: (q: "prototype" | "final") => void; onWatch: () => void }) {
@@ -34,6 +35,7 @@ export function RenderPanel({ ed, onRender, onWatch }: { ed: LoadedEditor; onRen
           <h4>Last render · {reel.quality === "final" ? "full quality" : "draft"} · {reel.duration_sec.toFixed(1)}s</h4>
           {reel.status === "editing" && <p className="muted">You have changed the edit since. Render again to include it.</p>}
           <video className="ed-render" key={reel.video_path + reel.updated_at} src={`${base}renders/${reel.video_path.split("/").pop()}`} controls playsInline onPlay={onWatch} />
+          <a className="btn btn-secondary btn-sm" href={`${base}renders/${reel.video_path.split("/").pop()}?save=${encodeURIComponent(videoTitle(reel))}`}><Download size={14} /> Download video</a>
           {reel.status === "review" && reel.quality === "prototype" && <p className="muted">Happy with the timing? Render it in full quality to approve and post it.</p>}
           {reel.status === "review" && reel.quality !== "prototype" && (
             <div className="actions">

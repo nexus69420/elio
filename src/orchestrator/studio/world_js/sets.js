@@ -8,6 +8,25 @@ const CAST = {
   didi: { skin: "#d2976c", hair: "#1d1216", style: "long", earring: true, top: "#e3b431", trim: "#fff0c2", wear: "kurta", browSize: 0.72, iris: "#4b2a17", lip: "#98363a", lashes: true, noseColor: "#c4875c" },
   bhai: { skin: "#c98b60", hair: "#1b1315", style: "swoop", top: "#2f62c9", trim: "#2552ad", cuff: "#2552ad", wear: "hoodie", iris: "#3f2415", lip: "#7f332f", noseColor: "#ba7b52" },
 };
+Object.assign(CAST, { // the rest of the 3D cast; a creature's other colours come from its main one
+  dabbu: { skin: "#ffc145", iris: "#4a2c6b", head: { w: 1.14, h: 0.98, d: 0.95, square: 6.5, jaw: 0 }, eye: { r: 0.28, yaw: 0.4, y: 0.1 }, mouthY: -0.2, arm: { r: 0.15, len: 0.6 }, creature: { kind: "box", lift: 0.98, arm: 0.72, reach: 0.95, tape: "#fff4d6", stamp: "#ef4a62" }, blush: "rgba(255,110,90,.5)", chest: { w: 1.2, h: 1.1, d: 0.8 }, bare: true },
+  kiki: { skin: "#b9a5ea", iris: "#7fd36b", slit: 0.62, head: { w: 1.14, h: 1.06, d: 1.0, square: 2.35, jaw: 0, pear: 0.06 }, eye: { r: 0.3, yaw: 0.38, y: 0.12 }, mouthY: -0.36, arm: { r: 0.15, len: 0.66 }, creature: { kind: "cat", lift: 1.02, arm: 0.72, reach: 0.95, inner: "#ff9db5" }, blush: "rgba(255,130,150,.45)", chest: { w: 1.12, h: 1.1, d: 0.8 }, bare: true, lashes: true },
+  bolt: { skin: "#5fa8ee", iris: "#ff8a3d", head: { w: 1.06, h: 0.98, d: 0.92, square: 4, jaw: 0 }, eye: { r: 0.29, yaw: 0.38, y: 0.16 }, mouthY: -0.22, arm: { r: 0.14, len: 0.66 }, creature: { kind: "robot", lift: 0.98, arm: 0.72, reach: 0.95 }, chest: { w: 1.12, h: 1.1, d: 0.8 }, bare: true },
+});
+CAST.kabir = { ...CAST.bhai };
+const shade = (c, by) => { const k = new T.Color(c), h = {}; k.getHSL(h, T.SRGBColorSpace); return "#" + k.setHSL(h.h, h.s, clamp(h.l * by), T.SRGBColorSpace).getHexString(); };
+const blend = (c, to, k) => "#" + new T.Color(c).lerp(new T.Color(to), k).getHexString();
+/** A cast member in the colour and extra they were given. In their own colour they are exactly as designed. */
+function dressed(w) {
+  const base = CAST[w.character], c = w.color || (base.creature ? base.skin : base.top), own = c === (base.creature ? base.skin : base.top), o = { ...base, outfit: w.outfit };
+  if (base.creature && (!own || base.creature.kind)) {
+    const h = {}; new T.Color(c).getHSL(h, T.SRGBColorSpace); const line = h.l > 0.34 ? shade(c, 0.36) : blend(c, "#ffffff", 0.5); // brows and lips stay readable on a dark skin
+    Object.assign(o, { skin: c, lid: shade(c, 0.84), brow: line, lip: line, hair: shade(c, 0.6), creature: { ...base.creature, belly: blend(c, "#ffffff", 0.5), spot: shade(c, 0.72), dark: shade(c, 0.45) } });
+  } else if (!base.creature && !own) Object.assign(o, { top: c, trim: shade(c, 0.88), cuff: shade(c, 0.88) });
+  if (base.creature) o.top = o.skin; // no sleeves
+  o.glasses = w.outfit === "glasses" ? base.glasses || "#2d2a3a" : undefined;
+  return o;
+}
 const TOON_BLOCK = { block: true, head: { w: 1.0, h: 0.98, d: 0.95, square: 3, jaw: 0 }, chest: { w: 0.62, h: 1.1, d: 0.46 }, arm: { r: 0.185, len: 0.62 }, hand: 0.95 };
 const TOWN = [
   { skin: "#f2b98f", hair: "#1fa08a", band: "#ffe9b0", style: "beanie", top: "#ff8a3d", neck: "#e8a87c", legs: { color: "#3c4a78", shoe: "#ffffff" } },
@@ -66,8 +85,10 @@ WORLDS["night-desk"] = {
     pot(scene, 3.45, 0, 1.8, 1.05, "#7f8cff"); mug(scene, 0.72, 0, 2.6, "#ff7a59"); const b = books(scene, 2.3, 0, 2.95, 1); b.rotation.y = -0.3; b.scale.setScalar(0.8);
     const lap = group(scene, -1.35, 0, 2.55); lap.rotation.y = 0.2; put(roundBox(1.55, 0.07, 1.0, 0.03), mat("#9aa3bd", { metal: 0.5, rough: 0.35 }), lap, 0, 0.05, 0); lap.scale.setScalar(0.82); put(roundBox(1.55, 0.95, 0.06, 0.03), mat("#aab2ca", { metal: 0.5, rough: 0.35 }), lap, 0, 0.5, 0.6, { r: [0.28, 0, 0] });
     const r = seeded(8); S.dust = Array.from({ length: 26 }, (_, i) => { const m = put(ball(0.012 + r() * 0.016, 8), new T.MeshBasicMaterial({ color: "#ffcf95", transparent: true, opacity: 0.55 }), scene, 0, 0, 0, { cast: false }); m.userData = [r() * 10 - 5, r() * 3.4 - 0.5, r() * 5 - 1, r() * 6]; return m; });
-    S.actors = [person(scene, { ...CAST.nila, id: 0 }), person(scene, { ...CAST.momo, id: 1 })];
-    S.actors[0].root.position.set(-1.72, -0.05, 0.05); S.actors[0].root.rotation.y = 0.3; S.actors[1].root.position.set(1.72, 0, 0.05); S.actors[1].root.rotation.y = -0.3;
+    S.actors = D.cast.map((w, i) => {
+      const a = person(scene, { ...dressed(w), id: i }), k = D.cast.length > 1 ? (i ? 1 : -1) : 0;
+      a.root.position.set(1.72 * k, a.o.creature ? 0 : -0.05, 0.05); a.root.rotation.y = -0.3 * k; return a;
+    });
   },
   tick(S, t) { S.dust.forEach((m) => { const [x, y, z, p] = m.userData; m.position.set(x + sway(t * 0.3, p) * 0.8, y + ((t * 0.12 + p) % 1.5), z); }); S.glowLight.intensity = 15 + sway(t * 3, 2) * 1.2; },
   shot(S, s, p, face) {
@@ -79,6 +100,52 @@ WORLDS["night-desk"] = {
     return [V(f.x - x * 2.1, f.y - 0.1, 11.6 - p * 0.8), V(f.x, f.y - 0.5, 0), 28, 11.2, 2.4];
   },
   aim: { screen: [0, 6.2, -1.6], down: [-0.2, 0.2, 2.6], side: [-6, 3, 4], up: [2, 8, 4] },
+};
+
+/* ---------------------------------------------------------------- a tiny pet on a big sunny desk */
+WORLDS["desk-pet"] = {
+  look: { name: "clay" }, lens: { glow: 0.12, dark: 0.26, film: true, cut: 1.15, tint: "#fffaf2" }, soft: 2.2, snap: 1.3, reads: ["wide", "two", "screen"],
+  build(S, D) {
+    const { scene } = S; scene.background = new T.Color("#8fc4b4");
+    scene.environment = studioLight(S.r, { back: "#3f5650", list: [["#fff3dc", 2.6, -7, 6, 6, 5, 5], ["#d8ecff", 1.2, 7, 5, 3, 4, 7], ["#ffffff", 0.7, 0, 9, 0, 8, 8]] });
+    scene.add(new T.HemisphereLight("#f4fbff", "#d9a877", 0.5));
+    lamp(scene, "#ffdcaa", 66, [-7, 9.5, 9], [0, 1, 0], { shadow: true, angle: 0.62, radius: 5 }); lamp(scene, "#bfdcff", 16, [8, 6, 5], [0, 1.5, 0], { angle: 0.8 });
+    sky(30, 24, (g, w, h) => { // the wall, with the window's light falling across it
+      g.fillStyle = stops(g, h, [[0, "#5fa796"], [1, "#3f8577"]]); g.fillRect(0, 0, w, h); g.save(); g.transform(1, 0, -0.32, 1, w * 0.3, 0); g.fillStyle = "#ffe9ae4d";
+      [0, 1].forEach((x) => [0, 1].forEach((y) => g.fillRect(w * (0.12 + x * 0.17), h * (0.2 + y * 0.2), w * 0.155, h * 0.185))); g.restore();
+    }, 0, 5, -8, scene, { fog: false });
+    put(roundBox(34, 0.5, 15, 0.12), mat("#e3b27d", { rough: 0.5, coat: 0.25 }), scene, 0, -0.25, -0.6);
+    S.panel = screen(scene, 5.9, 4.3, 0, 6.5, -3.0, "#f2eee6", { power: 1.05 }); S.panel.g.rotation.x = 0.04;
+    put(tube(0.34, 0.42, 4.2), mat("#d9d5cc", { metal: 0.2 }), scene, 0, 2.1, -3.5); put(roundBox(3.6, 0.16, 2.0, 0.08), mat("#d9d5cc", { metal: 0.2 }), scene, 0, 0.08, -3.4);
+    const keys = group(scene, 0, -0.06, 3.9); put(roundBox(8.4, 0.16, 2.5, 0.07), mat("#ddd7ca"), keys, 0, 0.08, 0);
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 11; i++) put(roundBox(0.62, 0.14, 0.62, 0.06), mat((i * 5 + r * 3) % 17 === 0 ? "#ff8a4c" : "#fffdf8"), keys, (i - 5) * 0.73 + (r - 1) * 0.1, 0.2, (r - 1) * 0.74);
+    const m = mug(scene, -3.0, 0, -0.5, "#ef6f5e"); m.scale.setScalar(3.6); m.rotation.y = 2.6;
+    const cup = group(scene, 3.05, 0, -0.9); put(tube(0.72, 0.66, 1.5), mat("#4f7fd6"), cup, 0, 0.75, 0);
+    [["#ffc83d", -0.3, 0.16], ["#ef4a62", 0.08, -0.08], ["#57b46a", 0.34, -0.2], ["#fffdf8", -0.05, 0.05]].forEach(([c, x, a], i) => { const p = group(cup, x, 0.4, (i % 2) * 0.24 - 0.1); p.rotation.z = a; put(tube(0.105, 0.105, 2.3, 8), mat(c), p, 0, 1.15, 0); put(new T.ConeGeometry(0.1, 0.26, 10), mat("#f0d2a4"), p, 0, 2.42, 0); });
+    const pad = group(scene, 2.75, 0, 1.35); pad.rotation.y = -0.25; put(roundBox(1.25, 0.3, 1.25, 0.03), mat("#ff9ec0"), pad, 0, 0.15, 0); put(roundBox(1.25, 0.03, 1.25, 0.01), mat("#ffb5d0"), pad, 0.03, 0.32, 0.02, { r: [0, 0.06, 0] });
+    pot(scene, -4.1, 0, -2.6, 2.3, "#f2eee6", 5);
+    const clip = group(scene, -2.5, 0.05, 1.7); clip.rotation.set(Math.PI / 2, 0, 0.6); [[0.2, 0.5], [0.13, 0.36]].forEach(([r, l]) => { [-1, 1].forEach((k) => put(pill(0.03, l), mat("#aab2ca", { metal: 0.7, rough: 0.3 }), clip, k * r, 0, 0)); put(new T.TorusGeometry(r, 0.03, 8, 20, Math.PI), mat("#aab2ca", { metal: 0.7, rough: 0.3 }), clip, 0, l / 2, 0); });
+    S.actors = D.cast.map((w, i) => {
+      const o = dressed(w), k = D.cast.length > 1 ? (i ? 1 : -1) : 0, small = !o.creature;
+      if (small) o.legs = { len: 0.55, color: "#39466e", shoe: "#fff3dc", r: 0.21, gap: 0.27 }; else o.feet = true;
+      const a = person(scene, { ...o, id: i }); a.hipY = small ? 1.08 : 0.2; if (small) a.root.scale.setScalar(0.74);
+      a.root.position.set(1.42 * k, 0, 0.4); a.root.rotation.y = -0.3 * k; return a;
+    });
+  },
+  tick(S, t, D) { // a hop as they take over the talking
+    S.actors.forEach((a, i) => { let y = 0; D.shots.filter((s) => s.who === i).forEach((s, n) => { const d = (t - s.s) / 0.4; if (n % 2 && d > 0 && d < 1) y = Math.sin(d * Math.PI) * 0.3; }); a.root.position.y = y; });
+  },
+  shot(S, s, p, face) {
+    const f = face(s.who), x = S.actors.length > 1 ? (s.who ? 1 : -1) : -1;
+    if (s.cam === "wide") return [V(1.5 - p * 1.1, 3.9, 22.4 - p * 1.4), V(0, 3.1, 0), 28, 21.2, 0.6];
+    if (s.cam === "two") return [V(0.5 - p * 0.9, 3.5, 21.6 - p * 1.2), V(0, 2.5, 0), 28, 20.6, 1.0];
+    if (s.cam === "screen") return [V(-1.5 + p * 0.7, 4.5, 20.4 - p), V(0, 5.1, -1.6), 26, 20.5, 1.0];
+    if (s.cam === "over") return [V(-x * 4.4, f.y + 0.8, 12.6 - p * 0.7), V(f.x + x * 0.2, f.y - 0.35, 0), 27, 13.2, 2];
+    if (s.cam === "low") return [V(f.x + x * 2.4, 0.95, 13.2 - p * 0.9), V(f.x, f.y + 0.1, 0), 29, 12.8, 2];
+    if (s.cam === "tight") return [V(f.x - x * 0.8, f.y + 0.4, 10.8 - p * 0.8), V(f.x, f.y - 0.3, 0), 28, 10, 2.2];
+    return [V(f.x - x * 1.7, f.y + 0.9, 14 - p * 1.1), V(f.x, f.y - 0.35, 0), 28, 13.4, 2];
+  },
+  aim: { screen: [0, 6, -2.4], down: [-0.4, 0, 3], side: [-6, 2, 4], up: [2, 8, 4] },
 };
 
 /* ---------------------------------------------------------------- 2. one unlucky man, one room */

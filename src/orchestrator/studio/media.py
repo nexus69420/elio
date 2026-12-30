@@ -11,7 +11,11 @@ import random
 import shutil
 import struct
 import subprocess
+import sys
+import tempfile
+import threading
 import wave
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -76,24 +80,57 @@ def probe(path: Path) -> dict[str, Any]:
             "has_video": video is not None, "has_audio": audio is not None}
 
 
-def normalize_video(src: Path, dst: Path, *, max_width: int = 1080) -> dict[str, Any]:
+def _run_watched(args: list[str], duration: float, on_progress: Callable[[int], None], timeout: int = 3600) -> None:
+    """Run FFmpeg and report how much of the video is done, in steps of 5%."""
+    with tempfile.TemporaryFile("w+") as errors:
+        proc = subprocess.Popen([args[0], "-progress", "pipe:1", "-nostats", *args[1:]], stdout=subprocess.PIPE, stderr=errors, text=True)
+        timer = threading.Timer(timeout, proc.kill)
+        timer.start()
+        told = 0
+        try:
+            for line in proc.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit() and duration > 0:
+                    done = min(int(value) / 1e6 / duration * 100, 99) // 5 * 5
+                    if done > told:
+                        told = int(done)
+                        on_progress(told)
+            proc.wait()
+        finally:
+            timer.cancel()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        if proc.returncode != 0:
+            errors.seek(0)
+            raise MediaError(f"{Path(args[0]).name} failed: {errors.read().strip()[-600:]}")
+
+
+def sound_only(src: Path) -> bytes:
+    """A recording as a small mp3: no picture, and none of the file's details such as where it was filmed."""
+    return subprocess.run([_tool("ffmpeg"), "-v", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", "44100", "-b:a", "96k", "-map_metadata", "-1",
+                           "-fflags", "+bitexact", "-f", "mp3", "-"], check=True, capture_output=True, timeout=600).stdout
+
+
+def normalize_video(src: Path, dst: Path, *, max_width: int = 1080, on_progress: Callable[[int], None] | None = None) -> dict[str, Any]:
     """H.264 30 fps with a keyframe every second (seek-friendly), AAC audio.
 
     At most `max_width` wide, but a landscape video keeps up to 1920 px of height: it is cropped to 9:16 later,
-    so shrinking it by width would leave a blurry strip."""
+    so shrinking it by width would leave a blurry strip. Frames over 30 a second go first: shrinking a 4K frame is
+    the slow part, and a phone's 60 fps would do it twice. FFmpeg falls back by itself when the Mac can't decode a file."""
     info = probe(src)
     if not info["has_video"]:
         raise MediaError("That file has no video stream.")
     if info["duration"] > MAX_SOURCE_SEC:
         raise MediaError(f"Videos up to {MAX_SOURCE_SEC // 60} minutes for now.")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    args = [_tool("ffmpeg"), "-v", "error", "-y", "-i", str(src),
-            "-vf", f"scale=-2:'min(ih,max(1920*{max_width}/1080,ih*{max_width}/iw))':flags=lanczos,fps=30,format=yuv420p"
-            if info["width"] > info["height"] else f"scale='min({max_width},iw)':-2:flags=lanczos,fps=30,format=yuv420p",
+    args = [_tool("ffmpeg"), "-v", "error", "-y", *(["-hwaccel", "videotoolbox"] if sys.platform == "darwin" else []), "-i", str(src),
+            "-vf", f"fps=30,scale=-2:'min(ih,max(1920*{max_width}/1080,ih*{max_width}/iw))':flags=lanczos,format=yuv420p"
+            if info["width"] > info["height"] else f"fps=30,scale='min({max_width},iw)':-2:flags=lanczos,format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-g", "30", "-keyint_min", "30",
             "-movflags", "+faststart"]
     args += ["-c:a", "aac", "-b:a", "160k", "-ar", "48000"] if info["has_audio"] else ["-an"]
-    _run(args + [str(dst)])
+    _run_watched(args + [str(dst)], info["duration"], on_progress or (lambda _: None))
     return probe(dst)
 
 

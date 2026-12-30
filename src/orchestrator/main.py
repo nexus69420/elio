@@ -125,6 +125,25 @@ async def social_oauth_callback(
     return RedirectResponse(f"{frontend}/?connected={platform}")
 
 
+@app.get("/oauth/elevenlabs/callback")
+async def elevenlabs_callback(code: Optional[str] = None, state: Optional[str] = None, iss: str = "",
+                              error: Optional[str] = None):
+    """Browser return from the ElevenLabs sign-in; no API token on this hop."""
+    from urllib.parse import quote
+
+    from orchestrator.studio import elevenlabs
+
+    back = f"{settings.frontend_public_url.rstrip('/')}/?connected=elevenlabs"
+    if error or not code or not state:
+        reason = "Sign-in was cancelled." if error == "access_denied" else "ElevenLabs did not finish the sign-in."
+        return RedirectResponse(f"{back}&error={quote(reason)}")
+    try:
+        await elevenlabs.finish(code, state, iss)
+    except elevenlabs.ElevenLabsError as exc:
+        return RedirectResponse(f"{back}&error={quote(str(exc))}")
+    return RedirectResponse(back)
+
+
 @app.get("/oauth/openrouter/callback")
 async def openrouter_callback(code: Optional[str] = None, state: Optional[str] = None):
     from orchestrator.openrouter_auth import finish_callback

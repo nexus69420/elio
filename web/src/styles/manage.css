@@ -54,6 +54,7 @@ button.row:hover { background: var(--hover); }
 .account-head .pill { flex: none; }
 .account-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: var(--r2); color: #fff; }
 .accounts-later { margin-top: var(--s4); }
+.accounts-voices { margin: var(--s6) 0 var(--s4); font-size: 16px; font-weight: 600; }
 .account-setup { width: min(560px, 100%); }
 .account-setup ol { margin: var(--s4) 0; padding-left: 20px; line-height: 1.55; }
 .account-setup li + li { margin-top: 6px; }

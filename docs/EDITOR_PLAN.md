@@ -139,6 +139,9 @@ Add `mcp_servers/elio_studio_server.py` exposing `studio_open(video_path)`, `edi
 
 E1 is the foundation, and every later slice edits the same model.
 
+**Status, 30 December 2026.** E1 to E4 are built. The editor has undo and redo, split / join / cut / bring back on the timeline, draggable line edges, clip start points, caption place and size, six music tracks made in code (`music.py`), copies and downloads. Videos Elio reads aloud have a Script step instead of Trim: lines can be typed, added, moved, repeated or removed, then recorded again (`PUT /reels/{id}/script`). An idea is turned into a script the creator reads first (`POST /studio/script`), with a length and a language.
+Not built: the MCP server (section 8), wide 16:9 videos, and music that dips under the voice (it plays about 18 dB below it instead).
+
 ## 10. Decisions and constraints
 
 - **Original styles only.** We don't copy Content Creator OS's style names, layouts' artwork or branding. We take the workflow ideas (style → trim → storyboard → design → prototype → final), which are common editing concepts.

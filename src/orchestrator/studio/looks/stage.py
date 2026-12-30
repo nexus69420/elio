@@ -325,6 +325,7 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
     from orchestrator.studio.composition import FPS, GSAP_SRC, MIN_CAPTION_SEC
     from orchestrator.studio.edit import build_timeline
     from orchestrator.studio.media import SFX
+    from orchestrator.studio.music import tags as music_tags
     from orchestrator.studio.recipes import get_recipe
 
     edit = reel.edit
@@ -347,7 +348,7 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
             continue
         key = key_word(words)
         card = line.card
-        image = by_id.get(line.broll)
+        image = footage.clip_for(by_id.get(line.broll), line)
         layout = line.layout if line.layout in LAYOUTS else ("broll" if line.layout == "wall" else "explainer")
         if layout == "broll" and image is None:
             layout = "face"
@@ -391,7 +392,9 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
             first = min(ln.words, key=lambda w: abs(w.start - start))
             words = [Said(first.i + k, t, a if g else 0.0, b) for k, (t, a, b) in enumerate(group)]  # the first frame has its words
             y = sh.cap_y
-            if y is None:
+            if edit.caption_place:
+                y = footage.CAPTION_Y[edit.caption_place]
+            elif y is None:
                 spot = sh.cut or sh.cam
                 y = spot.chin + 40 if spot else 1180
                 if y > LOWEST - 90:
@@ -424,10 +427,7 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
                          f'data-duration="{min(SFX[name][1], tl.total - at):.3f}" '
                          f'data-volume="{ {"whoosh": 0.3, "pop": 0.4, "tick": 0.3, "riser": 0.35}[name] }" data-track-index="8"></audio>')
     music = by_id.get(edit.music)
-    if music is not None and edit.music_volume > 0:
-        length = min(tl.total, music.duration or tl.total)
-        audio.append(f'<audio id="music" src="{esc(music.path)}" data-start="0" data-duration="{length:.3f}" '
-                     f'data-volume="{edit.music_volume:.2f}" data-fade-out="{min(1.0, length / 4):.2f}" data-track-index="9"></audio>')
+    audio.append(music_tags(music, tl.total, edit.music_volume, 9))
 
     names = dict.fromkeys([*look.fonts, "Helvetica Neue Bold", "Avenir Next Heavy", "Kohinoor Devanagari Bold"])
     faces = "\n      ".join(f"@font-face {{ font-family: '{n}'; src: local('{n}'); }}" for n in names)
@@ -465,6 +465,7 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
       .plain.minimal {{ font: 46px/1.2 var(--font-body); text-shadow: 0 2px 14px rgba(0,0,0,.9); }}
       {"".join(get_block(h).css for h in used_hits)}
       {look.css}
+      {f".cap-row > * {{ zoom: {edit.caption_size:g}; }}" if edit.caption_size != 1 else ""}
     </style>
   </head>
   <body>

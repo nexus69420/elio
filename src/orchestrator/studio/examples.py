@@ -154,7 +154,9 @@ def fingerprint(recipe: Recipe) -> str:
     if recipe.world:
         from orchestrator.studio.worlds import WORLDS
 
-        return hashlib.sha256((recipe.world + WORLDS[recipe.world]["sample_prompt"]).encode()).hexdigest()[:16]
+        world = WORLDS[recipe.world]
+        cast = json.dumps(world["cast"]) if "cast" in world else ""
+        return hashlib.sha256((recipe.world + world["sample_prompt"] + cast).encode()).hexdigest()[:16]
     text = recipe.fingerprint_json() + json.dumps(STYLES[recipe.skin], sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -193,16 +195,19 @@ def _new_style(recipe: Recipe, root: Path, project: Path):
     """The video behind a look's or a world's example, made the way a creator's own would be."""
     from orchestrator.studio import voice, worlds
     from orchestrator.studio.edit import lines_from_storyboard
+    from orchestrator.studio.editor_pipeline import seat
     from orchestrator.studio.schemas import Edit, Reel
 
     if recipe.world:
         board = worlds.script_board(worlds.WORLDS[recipe.world]["sample_prompt"])
-        provider, timings, total = voice.synthesize(board, project, "", pad=0.25, shortest=0.6)
+        reel = Reel(prompt=recipe.name, style=recipe.id, mode="faceless")
+        cast = seat(reel, board.scenes)
+        provider, timings, total = voice.synthesize(board, project, "", pad=0.25, shortest=0.6, voices=voice.character_voices(cast, False) if cast else None)
         words, lines = lines_from_storyboard(board, timings)
         from orchestrator.studio.schemas import Asset
 
-        reel = Reel(prompt=recipe.name, style=recipe.id, mode="faceless", assets=[
-            Asset(id="as_voice", kind="audio", role="source", path="audio/voice.wav", duration=total, has_audio=True)])
+        reel.assets = [Asset(id="as_voice", kind="audio", role="source", path="audio/voice.wav", duration=total, has_audio=True)]
+        reel.cast = cast
         reel.edit = Edit(source="as_voice" if provider != "none" else "", words=words, lines=lines, max_pause=3.0, cut_fillers=False, caption="style")
         return reel, total
     audio, words, total = _voice(recipe, root)
@@ -250,6 +255,10 @@ def build(recipe: Recipe, keep: Path | None = None) -> dict[str, Any]:
         # a still that shows the style: for the new ones, the end of the first line that has something on screen
         first = next((sp for ln, sp in zip(reel.edit.lines, tl.line_spans) if sp and new and (recipe.world or ln.layout != "face")), spans[0])
         at = max(first[0] + 0.3, first[1] - 0.4) if new else min(first[0] + 1.0, first[1] - 0.35)
+        if recipe.world:  # a conversation needs a few messages before it looks like one
+            from orchestrator.studio.worlds import WORLDS
+
+            at = tl.total * WORLDS[recipe.world]["still"] if "still" in WORLDS[recipe.world] else at
         media.extract_frame(full, at, poster, 360)
         if keep:
             shutil.copytree(project, keep / recipe.id, dirs_exist_ok=True)

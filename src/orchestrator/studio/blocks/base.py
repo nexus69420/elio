@@ -47,14 +47,25 @@ def enter(out: "Out", sel: str, start: str, end: str, at: float) -> None:
     out.tweens.append(f'tl.fromTo("{sel}", {{{start}}}, {{{end}, immediateRender: false}}, {at:.3f});')
 
 
+def plays(asset: Asset, start: float, dur: float) -> list[tuple[float, float, float]]:
+    """(when, how long, from where in the clip): a clip too short for its line starts again, so it never runs out."""
+    full = asset.duration or asset.begin + dur
+    begin = round(asset.begin, 3) if full - asset.begin > 0.3 else 0.0
+    out, at = [], start
+    while start + dur - at > 0.05 and len(out) < 40:
+        secs = min(full - begin, start + dur - at)
+        out.append((round(at, 3), round(secs, 3), begin))
+        at += secs
+    return out or [(start, dur, begin)]
+
+
 def media_el(asset: Asset, start: float, dur: float, cls: str, el_id: str, extra: str = "") -> str:
     style = f' style="{extra}"' if extra else ""
     common = f'id="{el_id}" class="clip {cls}" data-start="{start:.3f}" data-duration="{dur:.3f}" data-track-index="3"'
     if asset.kind == "video":
-        dur = min(dur, asset.duration or dur)
-        common = (f'id="{el_id}" class="clip {cls}" data-start="{start:.3f}" data-duration="{dur:.3f}" '
-                  f'data-track-index="3" data-media-start="0"')
-        return f'<video {common}{style} src="{esc(asset.path)}" muted playsinline></video>'
+        return "".join(f'<video id="{el_id}{f"r{n}" if n else ""}" class="clip {cls}" data-start="{at:.3f}" data-duration="{secs:.3f}" '
+                       f'data-track-index="3" data-media-start="{begin:g}"{style} src="{esc(asset.path)}" muted playsinline></video>'
+                       for n, (at, secs, begin) in enumerate(plays(asset, start, dur)))
     return f'<img {common}{style} src="{esc(asset.path)}" alt="" />'
 
 

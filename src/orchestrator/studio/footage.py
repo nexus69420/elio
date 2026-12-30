@@ -17,6 +17,7 @@ from orchestrator.studio.composition import (FPS, GSAP_SRC, HEIGHT, MIN_CAPTION_
                                              _scene_inner, _word_tween)
 from orchestrator.studio.edit import Timeline, build_timeline, is_kept
 from orchestrator.studio.media import SFX
+from orchestrator.studio.music import tags as music_tags
 from orchestrator.studio.schemas import Asset, Edit, Reel
 from orchestrator.studio.recipes import get_recipe
 from orchestrator.studio.styles import get_style
@@ -33,6 +34,8 @@ GRADE_FILTERS = {
 }
 GRADE_LABELS = {"original": "Original", "clean": "Clean", "punch": "Creator punch", "warm": "Warm",
                 "cool": "Cool tech", "film": "Film", "mono": "Mono", "night": "Night"}
+
+CAPTION_Y = {"top": 250, "middle": 860, "bottom": 1360}  # top of the captions when the creator picks a place
 
 CAM_FULL = {"x": 0, "y": 0, "scale": 1, "clipPath": "inset(0px 0px 0px 0px round 0px)"}
 CAM_SPLIT = {"x": 0, "y": 480, "scale": 1, "clipPath": "inset(480px 0px 480px 0px round 0px)"}
@@ -80,6 +83,11 @@ def skin_css(style: dict) -> str:
 
 def _asset(reel: Reel, asset_id: str) -> Optional[Asset]:
     return next((a for a in reel.assets if a.id == asset_id), None)
+
+
+def clip_for(asset: Optional[Asset], line) -> Optional[Asset]:
+    """The clip a line shows, playing from where the creator set it."""
+    return asset.model_copy(update={"begin": line.broll_start}) if asset is not None and line.broll_start else asset
 
 
 def _caption_groups(edit: Edit, tl: Timeline) -> list[tuple[list[tuple[str, float, float]], float]]:
@@ -162,8 +170,8 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
         ls, le = span
         dur = le - ls
         oid = f"o{n}"
-        broll = _asset(reel, line.broll) if line.broll else None
-        extra = [a for a in (_asset(reel, i) for i in line.media) if a is not None and a is not broll]
+        broll = clip_for(_asset(reel, line.broll), line) if line.broll else None
+        extra = [a for a in (_asset(reel, i) for i in line.media) if a is not None and (broll is None or a.id != broll.id)]
         card = line.card
         ctx = Ctx(oid=oid, ls=ls, le=le, line=line, card=card, inner=_scene_inner(card, "") if card else "",
                   has_face=has_face, broll=broll, media=([broll] if broll else []) + extra, motion=motion,
@@ -280,16 +288,14 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
             audio.append(f'<audio id="sfx{n}" src="sfx/{name}.wav" data-start="{at:.3f}" data-duration="{length:.3f}" '
                          f'data-volume="{vol}" data-track-index="6"></audio>')
     music = _asset(reel, edit.music) if edit.music else None
-    if music is not None and edit.music_volume > 0:
-        length = min(total, music.duration or total)
-        audio.append(f'<audio id="music" src="{_esc(music.path)}" data-start="0" data-duration="{length:.3f}" '
-                     f'data-volume="{edit.music_volume:.2f}" data-fade-out="{min(1.0, length / 4):.2f}" '
-                     f'data-track-index="7"></audio>')
+    audio.append(music_tags(music, total, edit.music_volume, 7))
 
     cam = (f'<div id="cam"><div id="kick"><div id="zoom">{"".join(media)}</div></div></div>' if has_face
            else "".join(media))
     block_css = "".join(REGISTRY[b].css for b in REGISTRY if b in used)
     cap_case = "uppercase" if edit.caption in ("bold", "karaoke") else "none"
+    cap_own = (f"\n      .cap, .cap-seam {{ top: {CAPTION_Y[edit.caption_place]}px; }}" if edit.caption_place else "") \
+        + (f"\n      .cap-box {{ zoom: {edit.caption_size:g}; }}" if edit.caption_size != 1 else "")
     shim = PREVIEW_SHIM if preview else ""
     page = f"""<!doctype html>
 <html lang="en" data-resolution="portrait">
@@ -351,7 +357,7 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
                   text-shadow: 0 4px 0 rgba(0,0,0,0.85), 0 0 28px rgba(0,0,0,0.65); -webkit-text-stroke: 2px rgba(0,0,0,0.7); }}
       .cap-boxed .cap-box {{ font-size: 50px; padding: 10px 22px; border-radius: 20px; background: var(--cap-bg); color: var(--cap-ink); }}
       .cap-minimal .cap-box {{ font: 700 44px var(--font-body); color: #ffffff; text-shadow: 0 0 5px rgba(0,0,0,0.85), 0 2px 16px rgba(0,0,0,0.85); }}
-      .cw {{ display: inline-block; }}
+      .cw {{ display: inline-block; }}{cap_own}
       /* blocks on this page */{block_css}{skin_css(style)}
     </style>
   </head>
@@ -418,7 +424,7 @@ PREVIEW_SHIM = """
           if (d.type !== "elio") return;
           if (d.cmd === "play") { playing = true; tl.play(); }
           if (d.cmd === "pause") { playing = false; tl.pause(); }
-          if (d.cmd === "seek") { tl.seek(Math.max(0, d.t || 0)); if (playing) tl.play(); }
+          if (d.cmd === "seek") { tl.seek(Math.min(Math.max(0, d.t || 0), tl.duration() - 0.02), false); /* false: drawn scenes hear about it */ if (playing) tl.play(); }
           if (d.cmd === "mute") { muted = !!d.value; }
           sync();
         });

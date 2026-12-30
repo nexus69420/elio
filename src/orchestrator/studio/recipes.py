@@ -20,8 +20,8 @@ from orchestrator.studio.schemas import (CAMERAS, CAPTION_PRESETS, FACELESS_LAYO
                                          VIDEO_MODES)
 
 CATALOG_DIR = Path(__file__).with_name("catalog")
-SECTIONS = ("edit", "host", "world", "talking_head", "faceless", "story", "tutorial", "promo", "addon")
-SECTION_NAMES = {"edit": "Edit my video", "host": "Animated hosts", "world": "Animated stories", "talking_head": "Talking head", "faceless": "Faceless & explainer", "story": "Stories",
+SECTIONS = ("edit", "host", "cast3d", "motion", "world", "talking_head", "faceless", "story", "tutorial", "promo", "addon")
+SECTION_NAMES = {"edit": "Edit my video", "host": "Characters", "cast3d": "3D characters", "motion": "Motion design", "world": "Other art styles", "talking_head": "Talking head", "faceless": "Faceless & explainer", "story": "Stories",
                  "tutorial": "Tutorials & screen", "promo": "Promo & launch", "addon": "Add-ons"}
 SFX_NAMES = ("whoosh", "pop", "tick", "riser", "none")
 
@@ -184,7 +184,7 @@ class Example(_Strict):
 class Recipe(_Strict):
     id: str
     name: str
-    section: Literal["edit", "host", "world", "talking_head", "faceless", "story", "tutorial", "promo", "addon"]
+    section: Literal["edit", "host", "cast3d", "motion", "world", "talking_head", "faceless", "story", "tutorial", "promo", "addon"]
     modes: list[str]                     # which kinds of video it works for (VIDEO_MODES)
     footage: str                         # what the creator needs to bring, in plain words
     fits: list[str] = Field(default_factory=list)
@@ -345,10 +345,10 @@ def load_all() -> dict[str, Recipe]:
 
 
 def _world_recipes() -> dict[str, Recipe]:
-    """Animated hosts and stories are drawn whole by their world; here is only what the editor needs of them."""
+    """Places and other animated worlds are drawn whole by their world; here is only what the editor needs of them."""
     from orchestrator.studio.worlds import WORLDS
 
-    return {wid: Recipe(id=wid, name=w["name"], section="host" if w["group"] == "host" else "world",
+    return {wid: Recipe(id=wid, name=w["name"], section=w["group"] if w["group"] in ("host", "cast3d", "motion") else "world",
                         modes=["faceless", "voiceover", "broll"], footage="A script, an idea or a voice recording",
                         fits=w.get("fits", []), rule=w["tagline"].rstrip(".") + ".", world=wid, skin="kinetic",
                         shots=Shots(no_face_opener="explainer", no_face_cycle=["explainer", "broll"]),

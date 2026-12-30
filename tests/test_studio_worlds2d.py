@@ -43,7 +43,7 @@ def check_plan(data: dict, total: float) -> None:
 
 
 def test_six_worlds_describe_themselves():
-    assert list(worlds2d.WORLDS) == ["studio-host", "news-host", "creature-host", "paper-theatre", "stick-fable", "pocket-arcade"]
+    assert list(worlds2d.WORLDS) == ["studio-host", "news-host", "kitchen-table", "gaming-den", "living-room", "library", "street-corner", "park-bench", "creature-host", "paper-theatre", "stick-fable", "pocket-arcade"]
     for world in worlds2d.WORLDS.values():
         assert {"name", "tagline", "description", "sample_prompt", "bg", "accent", "speakers", "group"} <= set(world)
         assert world["group"] in ("host", "story")
@@ -102,6 +102,8 @@ def test_options():
 
 def test_drawing_depends_only_on_the_time():
     for file in worlds2d.JS_DIR.glob("*.js"):
+        if file.name == "portrait.js":  # the character picker, never rendered
+            continue
         assert not re.search(r"Math\.random|Date\b|performance\.|setInterval|setTimeout|requestAnimationFrame|fetch\(|https?://(?!www\.w3\.org)", file.read_text()), file.name
 
 

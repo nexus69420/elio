@@ -48,8 +48,8 @@ function LivePreview({ style, playing }: { style: StudioStyle; playing: boolean 
 }
 
 /** Every look that fits the video, side by side. Arrow keys move the choice from anywhere but a text field. */
-export function StyleStrip({ styles, value, onChange, onBrowse }: {
-  styles: StudioStyle[]; value: string; onChange: (id: string) => void; onBrowse: () => void;
+export function StyleStrip({ title = "Choose a style", styles, value, onChange, onBrowse }: {
+  title?: string; styles: StudioStyle[]; value: string; onChange: (id: string) => void; onBrowse: () => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState("");
@@ -83,9 +83,9 @@ export function StyleStrip({ styles, value, onChange, onBrowse }: {
   }, [go, index]);
 
   return (
-    <section className="home-look" aria-label="Choose a style">
+    <section className="home-look" aria-label={title}>
       <div className="home-look-head">
-        <h2 className="section-title">Choose a style</h2>
+        <h2 className="section-title">{title}</h2>
         {selected && <span className="muted">{selected.name}: {selected.tagline}</span>}
         <div className="home-look-nav">
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBrowse}>All styles</button>
