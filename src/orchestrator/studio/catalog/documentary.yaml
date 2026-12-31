@@ -1,0 +1,37 @@
+id: documentary
+name: Documentary
+section: story
+modes: [talking_head, voiceover, broll, faceless]
+footage: A true story told to camera or narrated, with archive photos or clips
+fits: [history, business stories, true crime, case studies]
+rule: Slow and certain, with long holds, slow push-ins and a cutaway on every fact.
+shots:
+  opener: face
+  cycle: [face, broll, face, broll, explainer]
+  no_face_opener: broll
+  no_face_cycle: [broll, explainer, broll]
+  broll_every: 0
+  cameras: [push, pull]
+  hits_every: 4
+moves:
+  - {when: line_start, do: camera.push, secs: 4.0, ease: sine.inOut, note: "every shot drifts slowly inward"}
+  - {when: number, do: card.fade, secs: 0.8, ease: sine.out, note: "dates and figures fade in as titles"}
+  - {when: line_start, do: layout.broll, secs: 0.8, ease: sine.inOut, note: "cut away when a fact is stated"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the closing line as a quote"}
+  - {when: "word:number", do: block.counter, secs: 1.1, ease: power2.out, note: "figures count up, quietly"}
+pace: {shot: [3.0, 6.0], longest_shot: 10, longest_still: 5.0, max_pause: 0.6}
+captions: {preset: minimal, words: 5}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.2}
+grade: film
+never:
+  - punch-ins or pops
+  - bright saturated colour
+checks:
+  - every title fades rather than pops
+skin: documentary
+example:
+  script: "In 1928, a scientist came back from holiday to a messy lab. One of his dishes had grown a patch of mould. Around the mould, the bacteria had disappeared. His name was Alexander Fleming, and he had found penicillin. It began with a dish nobody had washed."
+  speaker: false
+  look: 0
+  scenes: [lab, dish, city]
+  voice: Daniel

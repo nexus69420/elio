@@ -1,0 +1,26 @@
+id: one-colour
+name: One Colour
+section: edit
+modes: [talking_head]
+footage: Any clip of you talking
+fits: [brand videos, design, business]
+rule: "Everything is black and white except one colour, and full pages of type take turns with you."
+look: one-colour
+shots:
+  opener: popin
+  cycle: [explainer, split, face, popin]
+  broll_every: 5
+  cameras: [hold, punch, hold]
+pace: {shot: [1.8, 4.5], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 10, min_line: 1.4}
+captions: {preset: style, words: 3}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.12}
+grade: original
+never:
+  - anything over the eyes or mouth
+  - two ideas on screen at once
+skin: kinetic
+example:
+  script: "Good design is mostly saying no. Remove one thing from the page. Then remove another. When nothing is left to remove, your message finally has space."
+  speaker: true
+  look: 1
+  voice: Daniel

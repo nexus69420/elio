@@ -1,0 +1,34 @@
+id: chat-drama
+name: Chat drama
+section: story
+modes: [voiceover, faceless, broll]
+footage: A conversation, written as short back-and-forth lines
+fits: [relationships, mini fiction, customer stories]
+rule: "Nobody narrates: every beat is a message arriving."
+shots:
+  opener: chat
+  cycle: [chat, face]
+  no_face_opener: chat
+  no_face_cycle: [chat, chat, broll]
+  broll_every: 0
+  cameras: [hold]
+  hits_every: 6
+moves:
+  - {when: card, do: block.chat, secs: 0.3, ease: back.out, note: "each phrase lands as its own bubble"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the message that ends it"}
+pace: {shot: [1.8, 4.2], longest_shot: 7, longest_still: 2.5, max_pause: 0.5, line_words: 12, min_line: 1.8}
+captions: {preset: none, words: 3}
+sound: {layout_change: none, card: pop, punch: none, music_volume: 0.1}
+grade: clean
+never:
+  - real people's private messages
+  - captions repeating the bubbles
+checks:
+  - you can tell who is speaking without the voice
+skin: chat-drama
+example:
+  script: "Are you awake? Yes, what happened? I found your old letter. Which one is it? The one you never sent. Please do not read it. I already did, twice. And what did you think? You should have sent it. Maybe I still will."
+  speaker: false
+  look: 0
+  scenes: [window]
+  voice: Samantha

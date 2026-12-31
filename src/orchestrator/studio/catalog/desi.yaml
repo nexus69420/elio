@@ -1,0 +1,37 @@
+id: desi
+name: Desi story
+section: story
+modes: [talking_head, voiceover, broll, faceless]
+footage: A Hindi or Hinglish story told to camera or as a voice note, with photos if you have them
+fits: [personal stories, family, life lessons, Hinglish storytelling]
+rule: Let the story breathe, holding on feelings and cutting to pictures on facts.
+shots:
+  opener: face
+  cycle: [face, broll, face, popin, broll]
+  no_face_opener: explainer
+  no_face_cycle: [broll, explainer, broll]
+  broll_every: 0
+  cameras: [push, pull, hold]
+  hits_every: 3
+moves:
+  - {when: first_line, do: camera.push, secs: 3.0, ease: sine.inOut, note: "start close and warm, no card"}
+  - {when: line_start, do: layout.broll, secs: 0.4, ease: sine.inOut, note: "cut to a picture when a place, person or thing is named"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.2, ease: sine.out}
+  - {when: last_line, do: camera.pull, secs: 3.0, ease: sine.inOut, note: "pull back as the story lands"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the moral of the story as a quote"}
+pace: {shot: [2.5, 5.0], longest_shot: 9, longest_still: 4.5, max_pause: 0.5}
+captions: {preset: karaoke, words: 4}
+sound: {layout_change: none, card: pop, punch: none, music_volume: 0.18}
+grade: warm
+never:
+  - whooshes or fast punch-ins during an emotional line
+  - English-only captions on a Hindi line
+checks:
+  - the emotional line is held on the face, not covered by a card
+skin: desi
+example:
+  script: "Ek chhoti si aadat ne sab badal diya. Roz subah sirf 20 minute, phone ke bina. Pehla hafta sach mein mushkil tha. Phir teen cheezein badli: neend, focus aur confidence. Aaj wahi aadat meri pehchaan hai."
+  speaker: false
+  look: 0
+  scenes: [lamps, chai, books]
+  voice: Rishi

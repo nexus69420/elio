@@ -1,0 +1,35 @@
+id: offer-burst
+name: Offer burst
+section: promo
+modes: [talking_head, voiceover, broll, faceless]
+footage: Your offer, its end date and a few product shots
+fits: [sales, festivals, local shops, events]
+rule: "Say the number, show the things, say when it ends."
+shots:
+  opener: popin
+  cycle: [broll, popin, wall]
+  no_face_opener: explainer
+  no_face_cycle: [wall, explainer, broll]
+  broll_every: 3
+  cameras: [punch, hold]
+  hits_every: 1
+moves:
+  - {when: "word:number", do: block.counter, secs: 1.1, ease: power2.out, note: "the discount counts up"}
+  - {when: "word:longest", do: block.bigword, secs: 0.22, ease: power4.out, note: "what it applies to"}
+  - {when: last_line, do: card.drop, secs: 0.5, ease: back.out, note: "the end date, in full"}
+pace: {shot: [1.2, 2.6], longest_shot: 4.5, longest_still: 2.5, max_pause: 0.2, line_words: 8, min_line: 1.1}
+captions: {preset: bold, words: 2}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.2}
+grade: punch
+never:
+  - fake countdowns or stock claims
+  - an offer without its end date
+checks:
+  - price or percent, and the end date, both appear
+skin: offer-burst
+example:
+  script: "This weekend, everything is 30% off. Not one shelf, the whole shop. Mugs, prints and notebooks. Bring a friend and a big bag. It ends on Sunday at 9. After that, prices go back."
+  speaker: false
+  look: 0
+  scenes: [shelf, mug, books]
+  voice: Samantha

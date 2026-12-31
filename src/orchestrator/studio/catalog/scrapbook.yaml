@@ -1,0 +1,35 @@
+id: scrapbook
+name: Scrapbook
+section: faceless
+modes: [voiceover, broll, faceless]
+footage: A few photos or clips and a short voice note
+fits: [ideas, art, moodboards, memories]
+rule: "Pictures land in groups, and the last one changes what the first one meant."
+shots:
+  opener: popin
+  cycle: [broll, face, wall]
+  no_face_opener: wall
+  no_face_cycle: [explainer, broll, wall]
+  broll_every: 3
+  cameras: [hold, pull]
+  hits_every: 4
+moves:
+  - {when: layout_change, do: layout.wall, secs: 0.45, ease: back.out, note: "pieces drop onto the table together"}
+  - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "a list becomes a pile of cards"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [1.6, 3.4], longest_shot: 6, longest_still: 3.0, max_pause: 0.35, line_words: 10, min_line: 1.3}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: pop, card: pop, punch: none, music_volume: 0.14}
+grade: warm
+never:
+  - the same picture twice in a row
+  - glossy transitions
+checks:
+  - it still works with only three pictures
+skin: scrapbook
+example:
+  script: "Every good idea starts out as scraps. A photo, a colour and a line you overheard. Put them all on the table at once. Move them around until two of them click. Throw away whatever is left over. What stays is your idea."
+  speaker: false
+  look: 0
+  scenes: [window, sea, coffee, city]
+  voice: Moira

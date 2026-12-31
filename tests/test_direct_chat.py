@@ -67,7 +67,7 @@ async def test_direct_reply_uses_one_stream_no_graph_and_keeps_history(chat_conf
     assert len(calls) == 1
     assert calls[0]["stream"]
     assert "Prefer 3 subtasks" not in calls[0]["messages"][0]["content"]
-    assert calls[0]["models"] == ["nvidia/nemotron-3.5-super-vl:free", "prime-intellect/intellect-4:free", "z-ai/glm-5.3:free"]
+    assert calls[0]["models"] == ["nvidia/nemotron-3.5-super-vl:free", "particle-ai/particle-1:free", "google/gemma-4-31b-it:free"]
     assert calls[0]["provider"]["max_price"] == {"prompt": 0, "completion": 0}
     assert calls[0]["reasoning"] == {"enabled": False}
     assert calls[0]["messages"][-2:] == [{"role": "assistant", "content": "We are discussing Cedar."}, {"role": "user", "content": task.prompt}]

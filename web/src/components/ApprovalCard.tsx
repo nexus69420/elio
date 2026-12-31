@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2, ShieldAlert } from "lucide-react";
+import { Loader2, Hand } from "lucide-react";
 import { Approval, preview } from "../api";
 import { Markdown } from "./Markdown";
 
@@ -18,11 +18,7 @@ export function ApprovalCard({
   return (
     <div className="approval-card">
       <div className="approval-card-head">
-        <ShieldAlert size={16} />
-        <div>
-          <strong>Needs your OK</strong>
-          <span className="muted"> · {approval.level.replace(/_/g, " ")}</span>
-        </div>
+        <Hand size={16} /> <strong>Elio needs your OK</strong>
       </div>
       <p className="approval-reason">{approval.reason}</p>
       {approval.proposed_action.trim().startsWith("{")
@@ -30,11 +26,10 @@ export function ApprovalCard({
         : <div className="approval-body"><Markdown>{approval.proposed_action}</Markdown></div>}
       {showModify && (
         <textarea
-          className="prompt-input"
+          aria-label="Your changes"
           value={modify}
           onChange={(e) => setModify(e.target.value)}
-          placeholder="Modified action / plan…"
-          rows={3}
+          rows={5}
         />
       )}
       <div className="actions">
@@ -60,15 +55,15 @@ export function ApprovalCard({
             onResolve(approval.id, "modify", { modified_action: modify });
           }}
         >
-          {showModify ? "Submit modify" : "Modify"}
+          {showModify ? "Use my version" : "Change it"}
         </button>
         <button
-          className="btn btn-danger"
+          className="btn btn-ghost"
           disabled={busy}
           type="button"
           onClick={() => onResolve(approval.id, "reject")}
         >
-          Reject
+          Decline
         </button>
       </div>
     </div>

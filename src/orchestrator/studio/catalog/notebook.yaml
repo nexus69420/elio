@@ -1,0 +1,35 @@
+id: notebook
+name: Notebook
+section: faceless
+modes: [talking_head, voiceover, broll, faceless]
+footage: A study tip or explainer, to camera or as a voice note
+fits: [study tips, learning, simple explainers]
+rule: Teach like a whiteboard, with one idea per card and the face there to confirm it.
+shots:
+  opener: explainer
+  cycle: [split, face, explainer, popin]
+  no_face_opener: explainer
+  no_face_cycle: [explainer, broll, explainer]
+  broll_every: 0
+  cameras: [hold, push]
+  hits_every: 2
+moves:
+  - {when: line_start, do: card.pop, secs: 0.3, ease: back.out, note: "sticky-note cards tilt in"}
+  - {when: "word:keyword", do: caption.highlight, secs: 0.25, ease: power2.out, note: "highlighter swipe on the key word"}
+  - {when: list, do: card.slide, secs: 0.25, ease: power3.out, note: "list items arrive one by one"}
+  - {when: number, do: block.bars, secs: 0.6, ease: power3.out, note: "numbers drawn as a chart"}
+pace: {shot: [2.0, 4.0], longest_shot: 7, longest_still: 3.0, max_pause: 0.35, min_line: 1.5}
+captions: {preset: boxed, words: 3}
+sound: {layout_change: pop, card: pop, punch: none, music_volume: 0.1}
+grade: clean
+never:
+  - more than one idea on a card
+checks:
+  - each card says one thing in seven words or fewer
+skin: notebook
+example:
+  script: "Want to remember more of what you read? Close the book after every chapter. Write down three things: the idea, an example and a question. Now open it and check the gaps. Testing yourself beats reading it twice."
+  speaker: false
+  look: 0
+  scenes: [books, desk]
+  voice: Karen

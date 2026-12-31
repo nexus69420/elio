@@ -1,0 +1,26 @@
+id: glass-cards
+name: Glass Cards
+section: edit
+modes: [talking_head]
+footage: Any clip of you talking, one person in frame
+fits: [tech, AI, product talk]
+rule: "You stand in a dark room of light, and glass cards float in behind you with each idea."
+look: glass-cards
+shots:
+  opener: popin
+  cycle: [split, popin, face, popin]
+  broll_every: 5
+  cameras: [push, hold, pull]
+pace: {shot: [1.8, 4.5], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 12, min_line: 1.4}
+captions: {preset: style, words: 4}
+sound: {layout_change: whoosh, card: pop, punch: none, music_volume: 0.14}
+grade: clean
+never:
+  - anything over the eyes or mouth
+  - two ideas on screen at once
+skin: kinetic
+example:
+  script: "AI will not take your job this year. It will take the boring part of it. Let the robot write the first email. You keep the ideas, the taste and the people."
+  speaker: true
+  look: 2
+  voice: Karen

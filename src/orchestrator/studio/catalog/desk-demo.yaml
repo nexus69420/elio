@@ -1,0 +1,34 @@
+id: desk-demo
+name: Desk demo
+section: tutorial
+modes: [talking_head, broll, voiceover]
+footage: You plus close-up clips of the thing in use
+fits: [gear, crafts, lighting, repairs]
+rule: "Say it to camera, then prove it in close-up."
+shots:
+  opener: face
+  cycle: [broll, face, broll, popin]
+  no_face_opener: broll
+  no_face_cycle: [broll, explainer, broll]
+  broll_every: 0
+  cameras: [push, punch]
+  hits_every: 3
+moves:
+  - {when: line_start, do: layout.broll, secs: 0.3, ease: power3.inOut, note: "cut to the thing as soon as it is named"}
+  - {when: "word:number", do: block.counter, secs: 1.1, ease: power2.out, note: "the setting or size, counted up"}
+  - {when: "word:longest", do: camera.punch, secs: 0.15, ease: power4.out, note: "lean in on the result"}
+pace: {shot: [1.6, 3.6], longest_shot: 6, longest_still: 3.5, max_pause: 0.3, line_words: 11, min_line: 1.3}
+captions: {preset: bold, words: 3}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.12}
+grade: warm
+never:
+  - talking about a result without showing it
+checks:
+  - every claim has a close-up
+skin: desk-demo
+example:
+  script: "One lamp can make or break your video. Put it behind you, and your face goes dark. Put it right in front, and you look flat. Now move it 45 degrees to the side. Suddenly your face has a shape. That is the shot, and it cost nothing."
+  speaker: true
+  look: 1
+  scenes: [lamp, window]
+  voice: Tessa

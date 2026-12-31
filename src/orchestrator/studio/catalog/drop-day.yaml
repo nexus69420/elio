@@ -1,0 +1,35 @@
+id: drop-day
+name: Drop day
+section: promo
+modes: [talking_head, voiceover, broll, faceless]
+footage: Product clips or screens and one short script
+fits: [app launches, merch drops, announcements]
+rule: "Nothing stays on screen long enough to be read twice."
+shots:
+  opener: face
+  cycle: [broll, popin, face, wall]
+  no_face_opener: explainer
+  no_face_cycle: [broll, explainer, quote]
+  broll_every: 2
+  cameras: [punch, pull]
+  hits_every: 1
+moves:
+  - {when: line_start, do: block.flash, secs: 0.2, ease: power2.out, note: "a flash on the cut"}
+  - {when: "word:longest", do: block.bigword, secs: 0.22, ease: power4.out, note: "the word people should repeat"}
+  - {when: layout_change, do: sfx.whoosh, secs: 0.3, ease: none, note: "every cut has air in it"}
+pace: {shot: [0.8, 1.9], longest_shot: 3.5, longest_still: 1.8, max_pause: 0.12, line_words: 6, min_line: 0.6}
+captions: {preset: bold, words: 2}
+sound: {layout_change: whoosh, card: riser, punch: tick, music_volume: 0.2}
+grade: punch
+never:
+  - a shot longer than three seconds
+  - features listed before the name
+checks:
+  - the name is on screen in the last two seconds
+skin: drop-day
+example:
+  script: "It is finally here. No waitlist. No demo call. Type one idea. Get a script. Get a voice. Get a finished edit. Change any word. The video follows it. This is Elio. Go make something."
+  speaker: false
+  look: 0
+  scenes: [phone, editor, desk]
+  voice: Samantha

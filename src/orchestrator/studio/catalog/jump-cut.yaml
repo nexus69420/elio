@@ -1,0 +1,36 @@
+id: jump-cut
+name: Jump cut
+section: talking_head
+modes: [talking_head, voiceover, faceless]
+footage: You talking to camera, a bit too fast
+fits: [opinions, comedy, creator advice]
+rule: "Every sentence is a new framing, and every breath between them is gone."
+shots:
+  opener: face
+  cycle: [face, popin, face, face, split]
+  no_face_opener: explainer
+  no_face_cycle: [stack, explainer, quote]
+  broll_every: 0
+  cameras: [punch, hold, pull]
+  hits_every: 2
+moves:
+  - {when: line_start, do: camera.punch, secs: 0.12, ease: power4.out, note: "snap closer on the word that lands the joke"}
+  - {when: "word:longest", do: block.bigword, secs: 0.22, ease: power4.out, note: "one word per idea slams in"}
+  - {when: layout_change, do: sfx.tick, secs: 0.05, ease: none, note: "a click, not a whoosh"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [0.8, 2.0], longest_shot: 4, longest_still: 2.0, max_pause: 0.12, line_words: 7, min_line: 0.8}
+captions: {preset: bold, words: 2}
+sound: {layout_change: tick, card: pop, punch: tick, music_volume: 0.16}
+grade: punch
+never:
+  - a pause longer than a blink
+  - slow drifts
+checks:
+  - no framing repeats twice in a row at the same size
+skin: jump-cut
+example:
+  script: "Stop. You are overthinking this. Nobody remembers your worst post. Most of them never saw it. So put the next one out. Look at what people watched. Change exactly one thing. Then post it again. That is the whole game."
+  speaker: true
+  look: 2
+  scenes: []
+  voice: Samantha

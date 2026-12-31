@@ -31,15 +31,22 @@ dependencies = [
   "opentelemetry-instrumentation-celery>=0.48b0",
   "e2b-code-interpreter>=1.0.0",
   "mcp>=1.0.0",
+  "claude-agent-sdk>=0.2.200",
+  "pyyaml>=6.0",
+  "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0.0", "pytest-asyncio>=0.24.0", "fakeredis>=2.32.0"]
+editor = ["faster-whisper>=1.2"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"orchestrator.studio" = ["catalog/*.yaml", "catalog/*.md", "catalog/examples/*"]
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]

@@ -1,39 +1,26 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 export function mergeOpts(presets: string[] = [], live?: string[]) {
   return Array.from(new Set([...(presets || []), ...(live || []).filter(Boolean)]));
 }
 
-export function ModelSelect({
-  label,
-  value,
-  options,
-  onChange,
-  optionLabels = {},
-}: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (v: string) => void;
-  optionLabels?: Record<string, string>;
+const OTHER = "__other__";
+
+/** A model from the list, or any other id typed in. */
+export function ModelSelect({ label, value, options, onChange, optionLabels = {} }: {
+  label: string; value: string; options: string[]; onChange: (v: string) => void; optionLabels?: Record<string, string>;
 }) {
-  const opts = value && !options.includes(value) ? [value, ...options] : options;
+  const id = useId();
+  const [typing, setTyping] = useState(false);
+  const opts = value && !typing && !options.includes(value) ? [value, ...options] : options;
   return (
     <div className="field">
-      <label>{label}</label>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {opts.map((m) => (
-          <option key={m} value={m}>
-            {optionLabels[m] || m}
-          </option>
-        ))}
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={typing ? OTHER : value} onChange={(e) => { const other = e.target.value === OTHER; setTyping(other); if (!other) onChange(e.target.value); }}>
+        {opts.map((m) => <option key={m} value={m}>{optionLabels[m] || m}</option>)}
+        <option value={OTHER}>Another model…</option>
       </select>
-      <input
-        className="model-custom"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Or type a custom model id"
-      />
+      {typing && <input autoFocus aria-label={`${label} id`} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Model id" />}
     </div>
   );
 }
@@ -68,7 +55,6 @@ export function PromptInput({
   return (
     <textarea
       ref={ref}
-      className="prompt-input"
       value={value}
       disabled={disabled}
       placeholder={placeholder}
@@ -81,14 +67,5 @@ export function PromptInput({
         }
       }}
     />
-  );
-}
-
-export function HealthLine({ label, on }: { label: string; on: boolean }) {
-  return (
-    <div className="health-row">
-      <span>{label}</span>
-      <span className={`dot ${on ? "on" : "off"}`} title={on ? "ok" : "down"} />
-    </div>
   );
 }

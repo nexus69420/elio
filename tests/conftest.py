@@ -5,32 +5,29 @@ from pathlib import Path
 
 import pytest
 
+from tests.isolation import Isolation
+
+_isolation = Isolation()
+_isolation.start()  # before any test imports orchestrator
+
 os.environ.setdefault("ORCHESTRATOR_STUB_LLM", "1")
 os.environ.setdefault("ORCHESTRATOR_AUTO_APPROVE", "1")
 os.environ.setdefault("OTEL_ENABLED", "0")
 os.environ.setdefault("MCP_ENABLED", "0")
 os.environ.setdefault("DATA_DIR", str(Path(__file__).resolve().parent / "_testdata"))
 os.environ.setdefault("WORKSPACE_DIR", str(Path(__file__).resolve().parent / "_testdata" / "workspace"))
+os.environ["STUDIO_DIR"] = str(_isolation.folder / "studio")  # never the real videos
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _infra_or_skip():
     """Require Postgres + Redis (docker compose up -d postgres redis)."""
-    import redis
-    from sqlalchemy import create_engine, text
+    if _isolation.problem:
+        pytest.skip(_isolation.problem)
 
-    db = os.getenv(
-        "DATABASE_URL",
-        "postgresql+psycopg://orchestrator:orchestrator@127.0.0.1:5432/orchestrator",
-    )
-    redis_url = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0")
-    try:
-        eng = create_engine(db)
-        with eng.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        assert redis.Redis.from_url(redis_url).ping()
-    except Exception as exc:  # noqa: BLE001
-        pytest.skip(f"Infra not up (docker compose up -d postgres redis): {exc}")
+
+def pytest_unconfigure(config):
+    _isolation.stop()
 
 
 @pytest.fixture(autouse=True)

@@ -17,6 +17,22 @@ current_task_id: ContextVar[Optional[str]] = ContextVar("current_task_id", defau
 current_agent: ContextVar[str] = ContextVar("current_agent", default="")
 
 
+def _openai_message(m: dict[str, Any]) -> dict[str, Any]:
+    if not m.get("images"):
+        return {"role": m["role"], "content": m["content"]}
+    parts: list[dict[str, Any]] = [{"type": "text", "text": m["content"]}]
+    parts += [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}} for b in m["images"]]
+    return {"role": m["role"], "content": parts}
+
+
+def _anthropic_content(m: dict[str, Any]) -> Any:
+    if not m.get("images"):
+        return m["content"]
+    parts: list[dict[str, Any]] = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                               "data": b}} for b in m["images"]]
+    return parts + [{"type": "text", "text": m["content"]}]
+
+
 def estimate_tokens(text: str) -> int:
     return max(1, len(text) // 4) if text else 0
 
@@ -91,8 +107,13 @@ class LLMClient:
         format_json: bool = False,
         role: str = "supervisor",
         stream: bool = False,
+        images: Optional[list[str]] = None,
     ) -> dict[str, Any]:
+        """`images` are base64 JPEGs shown with the last user message (vision models only)."""
         model = self._default_model(model, role=role)
+        if images and not self.stub:
+            last = max(i for i, m in enumerate(messages) if m["role"] == "user")
+            messages = [dict(m, images=list(images)) if i == last else m for i, m in enumerate(messages)]
         if self.stub:
             resp = self._stub_chat(messages, format_json=format_json)
         elif self.provider in {"openai", "openrouter"}:
@@ -109,7 +130,8 @@ class LLMClient:
         if not isinstance(resp.get("content"), str) or not resp["content"].strip():
             raise ModelResponseError("The model returned an empty reply. Try another model.")
         resp["provider"] = "stub" if self.stub else self.provider
-        await self._record_transcript(messages, resp, format_json=format_json)
+        await self._record_transcript([{k: v for k, v in m.items() if k != "images"} for m in messages], resp,
+                                      format_json=format_json)
         return resp
 
     async def _chat_ollama(
@@ -168,7 +190,7 @@ class LLMClient:
         headers = {"Authorization": f"Bearer {key}"}
         body: dict[str, Any] = {
             "model": model,
-            "messages": messages,
+            "messages": [_openai_message(m) for m in messages],
             "temperature": temperature,
         }
         if format_json:
@@ -230,7 +252,7 @@ class LLMClient:
         system = "\n".join(m["content"] for m in messages if m["role"] == "system")
         if format_json:
             system = (system + "\nRespond with valid JSON only.").strip()
-        converted = [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] != "system"]
+        converted = [{"role": m["role"], "content": _anthropic_content(m)} for m in messages if m["role"] != "system"]
         headers = {
             "x-api-key": self.cfg["anthropic_api_key"],
             "anthropic-version": "2023-06-01",
@@ -258,7 +280,7 @@ class LLMClient:
             return {
                 "content": content,
                 "model": model,
-                "input_tokens": int(usage.get("input_tokens") or estimate_tokens(system + "".join(m["content"] for m in converted))),
+                "input_tokens": int(usage.get("input_tokens") or estimate_tokens(system + "".join(m["content"] for m in messages))),
                 "output_tokens": int(usage.get("output_tokens") or estimate_tokens(content)),
                 "raw": data,
             }
@@ -309,6 +331,7 @@ class LLMClient:
         role: str = "supervisor",
         required_keys: tuple[str, ...] = (),
         one_of_keys: tuple[str, ...] = (),
+        images: Optional[list[str]] = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         for attempt in range(2):
             try:
@@ -316,7 +339,7 @@ class LLMClient:
                     messages=[{"role": "system", "content": system},
                               {"role": "user", "content": user + ("\nReturn only a JSON object matching the requested keys. No prose or code fences." if attempt else "")}],
                     model=model, temperature=0 if attempt else temperature,
-                    format_json=True, role=role,
+                    format_json=True, role=role, images=images,
                 )
                 parsed = self._parse_json(resp["content"])
                 if not isinstance(parsed, dict) or any(k not in parsed for k in required_keys):

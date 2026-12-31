@@ -1,0 +1,34 @@
+id: founder-note
+name: Founder note
+section: promo
+modes: [talking_head, voiceover, faceless]
+footage: You, one take, looking at the lens
+fits: [launch stories, apologies, updates, fundraising]
+rule: "Say it like a letter: one person, one take, no tricks."
+shots:
+  opener: face
+  cycle: [face, quote, face]
+  no_face_opener: quote
+  no_face_cycle: [explainer, quote]
+  broll_every: 0
+  cameras: [push, hold]
+  hits_every: 8
+moves:
+  - {when: line_start, do: camera.push, secs: 4.0, ease: sine.inOut, note: "barely moving, so the words do the work"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "the sign-off, typed out"}
+pace: {shot: [2.6, 5.5], longest_shot: 10, longest_still: 5.0, max_pause: 0.7, line_words: 14, min_line: 1.9}
+captions: {preset: boxed, words: 5}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.06}
+grade: original
+never:
+  - sound effects
+  - B-roll that hides an edit
+checks:
+  - it sounds like something you would say out loud
+skin: founder-note
+example:
+  script: "I want to be honest with you about the delay. The first version worked, but we did not love it. So we threw it away and started again. It cost us two months and some sleep. This one we are proud to put our name on. Thank you for waiting."
+  speaker: true
+  look: 3
+  scenes: []
+  voice: Daniel

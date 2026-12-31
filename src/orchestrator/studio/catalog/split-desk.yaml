@@ -1,0 +1,34 @@
+id: split-desk
+name: Split desk
+section: talking_head
+modes: [talking_head, voiceover, broll, faceless]
+footage: You talking to camera about something you can name or show
+fits: [comparisons, reactions, reviews]
+rule: "The top half shows it while the bottom half says it."
+shots:
+  opener: split
+  cycle: [split, face, split, pip]
+  no_face_opener: explainer
+  no_face_cycle: [explainer, broll]
+  broll_every: 0
+  cameras: [hold, push]
+  hits_every: 4
+moves:
+  - {when: layout_change, do: card.slide, secs: 0.4, ease: power3.out, note: "the panel drops in from above"}
+  - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "a list takes the whole frame, point by point"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [1.8, 3.8], longest_shot: 6, longest_still: 3.5, max_pause: 0.3, line_words: 11, min_line: 1.4}
+captions: {preset: bold, words: 3}
+sound: {layout_change: whoosh, card: pop, punch: tick, music_volume: 0.12}
+grade: clean
+never:
+  - a panel that repeats the caption word for word for two lines
+checks:
+  - the panel names the thing being said
+skin: split-desk
+example:
+  script: "There are two ways to ask for feedback. The first is, did you like it? People are kind, so they say yes. The second is, where did you get bored? That one is harder to hear. It is also the only one that helps."
+  speaker: true
+  look: 3
+  scenes: [phone, desk]
+  voice: Karen

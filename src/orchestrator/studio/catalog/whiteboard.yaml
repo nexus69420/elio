@@ -1,0 +1,34 @@
+id: whiteboard
+name: Whiteboard
+section: tutorial
+modes: [talking_head, voiceover, broll, faceless]
+footage: You explaining something, or just your voice
+fits: [frameworks, business lessons, strategy]
+rule: "Draw the idea as you say it, and come back to the face for why it matters."
+shots:
+  opener: split
+  cycle: [explainer, face, split]
+  no_face_opener: explainer
+  no_face_cycle: [explainer, stack, broll]
+  broll_every: 0
+  cameras: [hold, push]
+  hits_every: 4
+moves:
+  - {when: line_start, do: card.type, secs: 0.4, ease: steps, note: "the marker keeps up with the voice"}
+  - {when: list, do: block.stack, secs: 0.42, ease: power3.out, note: "the parts of the model, stacked"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [2.0, 4.2], longest_shot: 7, longest_still: 3.5, max_pause: 0.4, line_words: 12, min_line: 1.5}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: none, card: tick, punch: none, music_volume: 0.08}
+grade: clean
+never:
+  - a finished diagram before it is explained
+checks:
+  - the board alone would remind you of the lesson
+skin: whiteboard
+example:
+  script: "Here is how a good video earns its ending. First, it opens a question in your head. Then it makes you wait for the answer. There are only three parts: question, tension and answer. Take one away, and people leave early. So write the question first."
+  speaker: true
+  look: 0
+  scenes: [editor]
+  voice: Daniel

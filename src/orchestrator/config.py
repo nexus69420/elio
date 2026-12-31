@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     openrouter_supervisor_model: str = "openrouter/free"
     openrouter_specialist_model: str = "openrouter/free"
     openrouter_free_only: bool = True
-    openrouter_request_timeout: float = 45
+    openrouter_request_timeout: float = 120
     # auto keeps legacy provider behavior; OpenRouter defaults to no embeddings.
     embedding_provider: str = "auto"  # auto | none | ollama | openai
     supervisor_model: str = "qwen2.5:7b"
@@ -65,16 +65,45 @@ class Settings(BaseSettings):
     github_oauth_client_id: str = ""
     github_oauth_client_secret: str = ""
     orchestrator_public_url: str = "http://127.0.0.1:8000"
+    # The public page that tells ElevenLabs which app is asking to sign in.
+    elevenlabs_client_id: str = "https://nexus69420.github.io/elio-connect/client.json"
+    elevenlabs_model: str = "eleven_v4"  # eleven_flash_v2_5 costs half as much
     frontend_public_url: str = "http://127.0.0.1:5173"
 
     data_dir: Path = Path("./data")
     workspace_dir: Path = Path("./data/workspace")
     chroma_dir: Path = Path("./data/chroma")
 
+    # Studio: code-made short video (see docs/STUDIO_PLAN.md)
+    studio_dir: Path = Path("./data/studio")
+    # Command that runs the HyperFrames CLI; split on spaces.
+    hyperframes_cmd: str = "npx --yes hyperframes@0.10.57"
+    # Optional overrides passed to HyperFrames (installed Chrome, ffmpeg/ffprobe binaries)
+    hyperframes_browser_path: str = ""
+    hyperframes_ffmpeg_path: str = ""
+    hyperframes_ffprobe_path: str = ""
+    studio_render_quality: str = "draft"  # draft | looks | delivery
+    studio_render_timeout_sec: int = 900
+    # Voice: auto (macOS say if present, else silent) | say | none
+    studio_voice: str = "auto"
+    studio_say_voice: str = "Samantha"
+    studio_say_rate: int = 190
+    # Scene builder: template | agent_sdk | auto (agent_sdk when an Anthropic key is set)
+    studio_scene_builder: str = "auto"
+    studio_agent_model: str = ""
+    studio_agent_max_turns: int = 40
+    studio_agent_max_budget_usd: float = 2.0
+    # Editor: transcription model for uploaded footage/voice (faster-whisper: tiny | base | small | medium).
+    # auto = small for English; for other languages medium when it is already on this computer, since small garbles them
+    studio_whisper_model: str = "auto"
+    # Final renders use this quality; prototypes use studio_render_quality
+    studio_final_quality: str = "looks"
+
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.chroma_dir.mkdir(parents=True, exist_ok=True)
+        self.studio_dir.mkdir(parents=True, exist_ok=True)
 
     def resolve_chat_model(self, role: str = "supervisor") -> str:
         provider = (self.llm_provider or "ollama").lower()

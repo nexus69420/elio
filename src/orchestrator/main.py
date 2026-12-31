@@ -6,6 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from orchestrator.api.routes import router
+from orchestrator.studio.api import media_router as studio_media_router
+from orchestrator.studio.api import router as studio_router
 from orchestrator.config import settings
 from orchestrator.db import init_db, ping_db
 from orchestrator.llm.client import llm_client
@@ -38,6 +40,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(router)
+app.include_router(studio_router)
+app.include_router(studio_media_router)
 
 
 @app.get("/oauth/github/callback")
@@ -93,6 +97,51 @@ async def health():
         "data_dir": str(settings.data_dir.resolve()),
         "auth_required": bool((settings.orchestrator_api_token or "").strip()),
     }
+
+
+@app.get("/oauth/social/{platform}/callback")
+async def social_oauth_callback(
+    platform: str,
+    code: Optional[str] = Query(default=None),
+    state: Optional[str] = Query(default=None),
+    error: Optional[str] = Query(default=None),
+    error_description: Optional[str] = Query(default=None),
+):
+    """Browser return from Google (YouTube) or Facebook (Instagram) sign-in; no API token on this hop."""
+    from urllib.parse import quote
+
+    from orchestrator.studio import social
+
+    frontend = settings.frontend_public_url.rstrip("/")
+    if platform not in social.PLATFORMS:
+        return HTMLResponse("Unknown sign-in", status_code=404)
+    if error or not code or not state:
+        reason = (error_description or error or "Sign-in was canceled")[:180]
+        return RedirectResponse(f"{frontend}/?connected={platform}&error={quote(reason)}")
+    try:
+        await social.finish(platform, code, state)
+    except Exception as exc:  # noqa: BLE001 - our own messages only; tokens are never in them
+        return RedirectResponse(f"{frontend}/?connected={platform}&error={quote(str(exc)[:180])}")
+    return RedirectResponse(f"{frontend}/?connected={platform}")
+
+
+@app.get("/oauth/elevenlabs/callback")
+async def elevenlabs_callback(code: Optional[str] = None, state: Optional[str] = None, iss: str = "",
+                              error: Optional[str] = None):
+    """Browser return from the ElevenLabs sign-in; no API token on this hop."""
+    from urllib.parse import quote
+
+    from orchestrator.studio import elevenlabs
+
+    back = f"{settings.frontend_public_url.rstrip('/')}/?connected=elevenlabs"
+    if error or not code or not state:
+        reason = "Sign-in was cancelled." if error == "access_denied" else "ElevenLabs did not finish the sign-in."
+        return RedirectResponse(f"{back}&error={quote(reason)}")
+    try:
+        await elevenlabs.finish(code, state, iss)
+    except elevenlabs.ElevenLabsError as exc:
+        return RedirectResponse(f"{back}&error={quote(str(exc))}")
+    return RedirectResponse(back)
 
 
 @app.get("/oauth/openrouter/callback")

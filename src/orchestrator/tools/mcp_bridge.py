@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import json
 import logging
+import time
 from typing import Any
 
 from orchestrator.runtime_mcp import runtime_mcp
@@ -107,7 +109,22 @@ async def _list_mcp_tools(cfg: dict[str, Any]) -> list[dict[str, Any]]:
             return out
 
 
-def probe_mcp_server(cfg: dict[str, Any]) -> dict[str, Any]:
+# Listing a server's tools starts a process and takes seconds, and the UI polls pages that need the list. So a
+# result is reused until the server's settings change, someone asks for a reload, or it expires.
+_PROBES: dict[str, tuple[float, dict[str, Any]]] = {}
+PROBE_TTL, FAILED_PROBE_TTL = 600.0, 60.0
+
+
+def probe_mcp_server(cfg: dict[str, Any], *, fresh: bool = False) -> dict[str, Any]:
+    key = json.dumps(cfg, sort_keys=True, default=str)
+    expires, result = _PROBES.get(key, (0.0, {}))
+    if fresh or time.monotonic() >= expires:
+        result = _probe(cfg)
+        _PROBES[key] = (time.monotonic() + (PROBE_TTL if result["ok"] else FAILED_PROBE_TTL), result)
+    return result
+
+
+def _probe(cfg: dict[str, Any]) -> dict[str, Any]:
     name = cfg.get("name") or "mcp"
     try:
         tools = _run_coro(_list_mcp_tools(cfg))
@@ -129,7 +146,7 @@ def register_mcp_tools(*, reload: bool = False) -> dict[str, Any]:
     server_status: list[dict[str, Any]] = []
     for server in cfg.get("servers") or []:
         name = server.get("name") or "mcp"
-        probe = probe_mcp_server(server)
+        probe = probe_mcp_server(server, fresh=reload)
         server_status.append(
             {
                 **probe,

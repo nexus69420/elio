@@ -1,0 +1,35 @@
+id: soft-light
+name: Soft light
+section: promo
+modes: [broll, voiceover, talking_head, faceless]
+footage: Close-up clips or photos of one product
+fits: [ceramics, skincare, fashion, handmade goods]
+rule: "Show one object and let it take its time."
+shots:
+  opener: face
+  cycle: [broll, broll, face]
+  no_face_opener: broll
+  no_face_cycle: [broll, broll, quote]
+  broll_every: 0
+  cameras: [push, pull]
+  hits_every: 8
+moves:
+  - {when: line_start, do: layout.broll, secs: 0.8, ease: sine.inOut, note: "the same object from a new side"}
+  - {when: line_start, do: camera.push, secs: 4.0, ease: sine.inOut, note: "light seems to move, not the cut"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "one sentence, set like a label"}
+pace: {shot: [2.4, 5.0], longest_shot: 8, longest_still: 5.0, max_pause: 0.7, line_words: 13, min_line: 1.8}
+captions: {preset: boxed, words: 5}
+sound: {layout_change: none, card: none, punch: none, music_volume: 0.2}
+grade: film
+never:
+  - prices
+  - punch-ins, flashes or counters
+checks:
+  - the object is in the first frame
+skin: soft-light
+example:
+  script: "A good mug should do one thing well. Thick walls, so the coffee stays warm. A wide handle, so it sits easily in your hand. There is nothing printed on it. It is just your morning, held still for a while."
+  speaker: false
+  look: 0
+  scenes: [mug, coffee, window]
+  voice: Moira

@@ -1,0 +1,26 @@
+id: say-it-loud
+name: Say It Loud
+section: edit
+modes: [talking_head]
+footage: Any clip of you talking
+fits: [quotes, rants, motivation]
+rule: "Your words are the design: the strong word fills the width and the small ones wait in line."
+look: say-it-loud
+shots:
+  opener: face
+  cycle: [explainer, face, face, explainer, face]
+  broll_every: 5
+  cameras: [hold, hold, hold]
+pace: {shot: [1.4, 3.6], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 9, min_line: 1.4}
+captions: {preset: style, words: 4}
+sound: {layout_change: whoosh, card: none, punch: tick, music_volume: 0.16}
+grade: punch
+never:
+  - anything over the eyes or mouth
+  - two ideas on screen at once
+skin: kinetic
+example:
+  script: "Stop asking for permission. Nobody is coming to choose you. Start ugly, start small, start today. The people who win are the people who stayed."
+  speaker: true
+  look: 1
+  voice: Daniel

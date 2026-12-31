@@ -98,6 +98,22 @@ npm run dev
 
 The host UI runs at http://localhost:5173. Align `FRONTEND_PUBLIC_URL` with the actual browser origin for OAuth. Avoid running full Compose API/worker/UI services alongside host processes on the same ports.
 
+## Studio (code-made reels)
+
+Studio turns a prompt into a vertical MP4: storyboard (configured model) → voiceover → HyperFrames composition → render → review. See the [Studio plan](STUDIO_PLAN.md).
+
+Prerequisites on the machine that runs the **worker**:
+
+- Node.js 22.19+ (provides `npx`, which runs the pinned HyperFrames CLI).
+- FFmpeg including `ffprobe` on `PATH`, or `HYPERFRAMES_FFMPEG_PATH` / `HYPERFRAMES_FFPROBE_PATH`.
+- Rendering uses HyperFrames' own headless browser when it has been downloaded (`npx hyperframes@0.10.57 browser ensure`), then installed Google Chrome. Chrome can leave the bottom 88px of some reels black. `HYPERFRAMES_BROWSER_PATH` overrides both.
+- Voice: macOS `say` by default; elsewhere reels render silent with captions (`STUDIO_VOICE`).
+- Optional: an Anthropic API key (Settings or `ANTHROPIC_API_KEY`) turns on the Claude Agent SDK scene builder. The agent may only edit files in the reel's folder and run HyperFrames check/snapshot commands; if it fails or leaves `check` failing, the template version is kept. `STUDIO_AGENT_MAX_BUDGET_USD` caps spend per reel.
+
+`GET /v1/studio/doctor` (and the banner on the Studio page) lists anything missing. Reel projects and renders are written under `data/studio/<reel id>/`.
+
+On macOS and Windows the worker now defaults to Celery's threads pool, because the default prefork pool fails with Python's `spawn` start method. `--pool` still overrides it.
+
 ## Windows PowerShell
 
 From the repository root:
@@ -142,7 +158,7 @@ python -m pytest
 python -m evals.run_evals
 ```
 
-The suite uses stub and mocked provider responses. It covers GitHub device authorization, OpenRouter sign-in, streaming, retries, conversation history, and connector behavior, but does not establish real model quality or live account authorization. The session fixture requires PostgreSQL/Redis and skips tests when unavailable, including tool tests. Check for skips before treating a run as successful validation.
+The suite uses stub and mocked provider responses. It covers GitHub device authorization, OpenRouter sign-in, streaming, retries, conversation history, and connector behavior, but does not establish real model quality or live account authorization. Each run creates its own temporary PostgreSQL database (`elio_test_<pid>`) and claims an empty Redis database (3 to 15), then removes both, so tests never touch your chats, settings, tokens or job queue (`tests/isolation.py`). The session fixture requires PostgreSQL/Redis and skips tests when unavailable, including tool tests. Check for skips before treating a run as successful validation.
 
 The evaluation harness also needs runtime dependencies and infrastructure; “stub” does not mean infrastructure-free. It writes its report under `data/`.
 

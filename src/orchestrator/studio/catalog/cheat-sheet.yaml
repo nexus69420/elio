@@ -1,0 +1,34 @@
+id: cheat-sheet
+name: Cheat sheet
+section: tutorial
+modes: [talking_head, voiceover, broll, faceless]
+footage: A short list of tips, commands or shortcuts
+fits: [shortcuts, prompts, coding tips, study notes]
+rule: "Every frame is worth a screenshot."
+shots:
+  opener: split
+  cycle: [split, typer, face]
+  no_face_opener: explainer
+  no_face_cycle: [explainer, typer]
+  broll_every: 0
+  cameras: [hold]
+  hits_every: 3
+moves:
+  - {when: card, do: card.pop, secs: 0.3, ease: back.out, note: "one tip, one card"}
+  - {when: last_line, do: block.quote, secs: 0.45, ease: power2.inOut, note: "why it is worth saving"}
+  - {when: "word:emphasis", do: caption.highlight, secs: 0.1, ease: hard, note: "the spoken word lights up"}
+pace: {shot: [2.0, 4.0], longest_shot: 7, longest_still: 3.5, max_pause: 0.35, line_words: 11, min_line: 1.5}
+captions: {preset: boxed, words: 4}
+sound: {layout_change: tick, card: pop, punch: none, music_volume: 0.1}
+grade: clean
+never:
+  - more than one tip in a frame
+checks:
+  - each card makes sense as a still
+skin: cheat-sheet
+example:
+  script: "Here are 3 Mac shortcuts worth learning today. Command space opens search from anywhere. Command shift 4 takes a picture of part of the screen. Command Z takes back your last mistake. Use each one once today, and your hands will remember."
+  speaker: false
+  look: 0
+  scenes: [desk]
+  voice: Samantha
