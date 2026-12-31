@@ -191,3 +191,14 @@ def test_a_checklist_lists_the_points_not_their_numbers():
     lines = plan_lines(words, "talking_head", [], get_recipe("live-checklist"))
     assert [x.card.headline for x in lines if x.card] == ["open every tap", "visit at night", "ask the neighbours"]
     assert lines[0].layout == "face"
+
+
+def test_a_headline_keeps_its_not():
+    from orchestrator.studio.looks.stage import look_card
+    from orchestrator.studio.schemas import Line, Word
+
+    for text, want in {"Your phone is not the problem.": "not the problem", "I never skip breakfast.": "never", "Paisa bachana mushkil nahi hai.": "nahi",
+                       "पैसा बचाना मुश्किल नहीं है।": "नहीं", "This is the problem.": "problem"}.items():
+        words = [Word(text=t, start=n * 0.3, end=n * 0.3 + 0.2) for n, t in enumerate(text.split())]
+        head = look_card(words, Line(first=0, last=len(words) - 1)).headline
+        assert want in head, head

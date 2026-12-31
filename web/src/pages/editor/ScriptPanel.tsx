@@ -16,7 +16,7 @@ export function ScriptPanel({ ed, live, onSeek }: { ed: LoadedEditor; live: stri
   const print = JSON.stringify(saved);
   const [rows, setRows] = useState(saved);
   useEffect(() => { setRows(JSON.parse(print)); }, [print]); // recorded, undone or changed by Elio: show that
-  const people = (reel.cast || []).map((m) => m.name);
+  const people = (reel.cast || []).filter((m) => !ed.art || m.art === ed.art).map((m) => m.name);
   const voices = Math.max(people.length, ...edit.lines.map((l) => (l.card?.speaker || 0) + 1));
   const nameOf = (n: number) => people[n] || edit.lines.find((l) => l.card?.speaker === n && l.card.name)?.card?.name || `Speaker ${n + 1}`;
   const plain = (list: Row[]) => JSON.stringify(list.filter((r) => r.say.trim()).map((r) => [r.id, r.say.trim().replace(/\s+/g, " "), r.speaker]));

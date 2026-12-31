@@ -14,6 +14,7 @@ from pathlib import Path
 from . import icons
 from .acting import Beat, Page
 from .cast import Member, seats
+from .edit import turn
 
 THREE_SRC = "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"  # the last release line with a classic build
 FONT = "'Avenir Next Heavy','Kohinoor Devanagari Bold',Montserrat,sans-serif"
@@ -577,3 +578,27 @@ def build(world_id: str, beats: list[Beat], total: float, *, accent: str = "", c
         script=f'(() => {{\nconst FONT = {_json(FONT)};\n{_kit()}\nplay({_json(data)}, tl);\n}})();\n' + "\n".join(moves),
         fonts=FONTS,
     )
+
+
+def film(world_id: str, beats: list[Beat], total: float, cast: list[Member], *, matte: bool = False) -> Page:
+    """Whoever is talking, close up in this place, for an editing style to work on (see filming.py)."""
+    beats = [Beat(**{**b.__dict__, "image": "", "items": [], "stat": ""}) for b in beats]
+    data = direct(world_id, beats, total, "", cast)
+    count = len(data["acts"])
+    data["shots"] = [{"s": round(s, 3), "e": round(e, 3), "cam": "film", "who": b.speaker if b.speaker < count else 0} for b in beats for s, e in _pieces(b, 3.2)]
+    for a, b in zip(beats, beats[1:]):  # an editing style changes its framing on this frame
+        if a.speaker != b.speaker:
+            one, two = next((x, y) for x, y in zip(data["shots"], data["shots"][1:]) if y["s"] == round(b.start, 3))
+            one["e"] = two["s"] = round(turn(a.words[-1][2], b.start) - 0.001, 3)
+    data["shots"][0]["s"], data["shots"][-1]["e"] = 0.0, round(total, 3)
+    data["acts"] = _acts(world_id, [Beat(**{**b.__dict__, "speaker": b.speaker if b.speaker < count else 0}) for b in beats], data["shots"], count, total, [])
+    for act in data["acts"]:  # this close, hands on the face would hide the talking
+        act["gest"] = [(at, {"hold": "halfS", "panic": "shrug", "think": "halfS"}.get(move, move)) for at, move in act["gest"]]
+        act["gaze"] = [(0.0, "cam")]  # nobody else is in shot to look at
+    data["film"] = "matte" if matte else "take"
+    return Page(css=f"#root{{background:#000}}{_CSS.replace('%FONT%', FONT)}", body=f'<canvas id="w3" width="{WIDTH}" height="{HEIGHT}"></canvas>',
+                head=f'<script src="{THREE_SRC}"></script>', script=f"(() => {{\nconst FONT = {_json(FONT)};\n{_kit()}\nplay({_json(data)}, tl);\n}})();\n", fonts=FONTS)
+
+
+def film_face(cast: list[Member]) -> list[float]:
+    return [0.5, 0.42, 0.27]

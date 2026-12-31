@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 from orchestrator.audit import audit_log
 from orchestrator.auth import require_actor
 from orchestrator.studio import cast as cast_mod
+from orchestrator.studio import filming
 from orchestrator.studio import composition, publishing, render, social
 from orchestrator.studio.crew import CrewUpdate, studio_crew
 from orchestrator.studio import store as store_mod
@@ -518,6 +519,7 @@ async def create_project(
     script: str = Form(""),
     language: str = Form(""),
     cast: str = Form(""),
+    place: str = Form(""),
     file: Optional[UploadFile] = File(None),
     broll: list[UploadFile] = File(default=[]),
     music: Optional[UploadFile] = File(None),
@@ -534,9 +536,11 @@ async def create_project(
     recipe = get_recipe(style)
     if mode == "talking_head" and recipe is not None and recipe.world:
         raise HTTPException(422, "That style draws its own host. Pick one from Edit my video, or start from your voice.")
-    if mode in ("voiceover", "faceless", "broll") and recipe is not None and recipe.look:
-        raise HTTPException(422, "That style edits a video of you talking. Pick an animated one instead.")
-    animated = bool(recipe is not None and recipe.world)
+    try:
+        filming.restyle(start := Reel(prompt="new", mode=mode), style, place)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    animated = bool(filming.place_of(start))
     try:
         members = [cast_mod.Member(**m) for m in json.loads(cast or "[]")][:cast_mod.MOST] if animated else []
     except (ValueError, TypeError, ValidationError):
@@ -562,7 +566,7 @@ async def create_project(
     if mode == "broll" and len(prompt.strip()) < 3:
         raise HTTPException(422, "Describe the story the B-roll should tell")
     title = prompt.strip() or Path(file.filename or "My video").stem if file else prompt.strip()
-    reel = Reel(prompt=(title or "My video")[:4000], style=style, mode=mode, script=script.strip() if animated else "", cast=members,
+    reel = Reel(prompt=(title or "My video")[:4000], style=style, mode=mode, place=start.place, script=script.strip() if animated else "", cast=members,
                 status=ReelStatus.ingesting, stage_detail="Uploading")
     reel.edit = Edit(language=language.strip()[:8])
     project = store_mod.project_dir(reel.id)
@@ -620,6 +624,7 @@ def _touch(reel: Reel) -> Reel:
 class EditBody(BaseModel):
     edit: Edit
     style: str = ""
+    place: str = ""  # with an editing style on a character: where they are
     base: str = ""  # updated_at of the version this was made from
 
 
@@ -631,7 +636,13 @@ async def save_edit(reel_id: str, body: EditBody) -> Reel:
     if body.style:
         if not is_style(body.style):
             raise HTTPException(422, "Unknown style")
-        reel.style = body.style
+        from orchestrator.studio.editor_pipeline import settle
+
+        settle(reel)
+        try:
+            filming.restyle(reel, body.style, body.place)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     if len(body.edit.words) != len(reel.edit.words):
         raise HTTPException(422, "The transcript can't change length; cut words instead")
     ids = {a.id for a in reel.assets}
@@ -669,7 +680,7 @@ class ScriptBody(BaseModel):
 async def save_script(reel_id: str, body: ScriptBody, actor: str = Depends(require_actor)) -> Reel:
     """Change what is said, line by line, and record it again."""
     from orchestrator.studio import edit as edit_mod
-    from orchestrator.studio.editor_pipeline import can_rewrite, in_place, seat
+    from orchestrator.studio.editor_pipeline import can_rewrite, in_place, recast
 
     reel = _editable(reel_id)
     if body.base and body.base != reel.updated_at:
@@ -685,7 +696,7 @@ async def save_script(reel_id: str, body: ScriptBody, actor: str = Depends(requi
     if not changed:
         return reel
     if in_place(reel):
-        reel.cast = seat(reel)
+        recast(reel)
     reel = _touch(reel)
     reel.recorded = ["changed"]
     audit_log.record(actor=actor, action="studio.edit.script", resource_type="reel", resource_id=reel.id)
@@ -778,14 +789,17 @@ class CastBody(BaseModel):
 @router.put("/reels/{reel_id}/cast", response_model=Reel)
 async def save_cast(reel_id: str, body: CastBody) -> Reel:
     """Change who is in the video: their names, clothes and voices, or the character altogether."""
-    from orchestrator.studio.editor_pipeline import in_place, seat, spoken_by
+    from orchestrator.studio.editor_pipeline import in_place, recast, spoken_by
 
     reel = _editable(reel_id)
     if not in_place(reel):
         raise HTTPException(409, "Only videos with characters you can pick have a cast")
     reel.recorded = reel.recorded or spoken_by(reel)  # a video from before the cast keeps its voice until someone changes it
-    reel.cast = body.cast
-    reel.cast = seat(reel)  # nobody who speaks can be left out
+    from orchestrator.studio.worlds import WORLDS
+
+    art = WORLDS[filming.place_of(reel)]["art"]
+    reel.cast = [*(m for m in body.cast if m.art == art), *(m for m in reel.cast if m.art != art)]
+    recast(reel)  # nobody who speaks can be left out
     return _spoken(_touch(reel))
 
 
@@ -816,10 +830,19 @@ async def read_with(reel_id: str, body: ReadWithBody, actor: str = Depends(requi
 
 
 def _spoken(reel: Reel) -> Reel:
-    """Record the lines again when they are now said by someone with another voice."""
-    from orchestrator.studio.editor_pipeline import needs_voices
+    """Record the lines again when they are now said by someone with another voice, and film whoever says them again if they changed."""
+    from orchestrator.studio.editor_pipeline import needs_film, needs_voices
 
-    return _record(reel) if needs_voices(reel) else reel
+    if needs_voices(reel):
+        return _record(reel)
+    if not needs_film(reel):
+        return reel
+    from orchestrator.worker import film_job
+
+    reel.status, reel.stage_detail = ReelStatus.ingesting, "Filming your characters"
+    reel = store_mod.reel_store.save(reel)
+    film_job.delay(reel.id)
+    return reel
 
 
 def _record(reel: Reel) -> Reel:
@@ -856,6 +879,8 @@ async def ask_editor(reel_id: str, body: AskBody, actor: str = Depends(require_a
     if [w.text for w in reel.edit.words] != before:  # new words need a new recording
         reel.recorded = ["changed"]
         reel = _record(reel)
+    elif in_place(reel):
+        reel = _spoken(reel)
     return {"reel": reel.model_dump(), "summary": summary, "changed": changed}
 
 
@@ -863,13 +888,18 @@ async def ask_editor(reel_id: str, body: AskBody, actor: str = Depends(require_a
 async def redirect_edit(reel_id: str, style_too: bool = False) -> Reel:
     """Ask the Director for a fresh storyboard (layouts, cards, camera) over the same cut."""
     from orchestrator.studio import edit as edit_mod
-    from orchestrator.studio.editor_pipeline import adopt_cutout, apply_recipe_defaults, generated, source_asset, study_speaker
+    from orchestrator.studio.editor_pipeline import adopt_cutout, apply_recipe_defaults, generated, settle, source_asset, spoken_by, study_speaker
 
     reel = _editable(reel_id)
+    settle(reel)
     director = studio_crew.get("director")
     broll = [a for a in reel.assets if a.role == "broll"]
     recipe = get_recipe(reel.style)
-    if recipe is None or not recipe.world:  # an animated world acts out the lines as they are
+    if filming.filmed(reel):
+        reel.edit.lines = await filming.direct(reel, broll, recipe, director["instructions"], director["model"])
+    elif recipe is not None and recipe.world and any(ln.layout != "explainer" or ln.card is None for ln in reel.edit.lines):
+        filming.rejoin(reel)
+    elif recipe is None or not recipe.world:  # an animated world acts out the lines as they are
         reel.edit.lines = await edit_mod.direct(reel.edit.words, reel.mode, broll, recipe,
                                                 director["instructions"], director["model"])
     source = source_asset(reel)
@@ -879,14 +909,16 @@ async def redirect_edit(reel_id: str, style_too: bool = False) -> Reel:
         await run_in_threadpool(study_speaker, store_mod.project_dir(reel.id), source, False)  # a video from before looks existed
         preview_looks_job.delay(reel.id)  # the cut-out follows; it takes too long to wait for here
     adopt_cutout(store_mod.project_dir(reel.id), source)
-    from orchestrator.studio.editor_pipeline import in_place, seat
+    from orchestrator.studio.editor_pipeline import in_place, recast
 
     if in_place(reel):
-        reel.cast = seat(reel)
+        recast(reel)
+        if filming.filmed(reel) and not reel.recorded and generated(reel):  # from before that was noted: its voice stays
+            reel.recorded = spoken_by(reel)
     if style_too:  # the caption, grade and sound settings follow the style as well
         apply_recipe_defaults(reel.edit, recipe, generated_voice=generated(reel))
     reel = _touch(reel)
-    return _spoken(reel) if reel.recorded else reel  # another cast has other voices
+    return _spoken(reel) if reel.recorded or filming.filmed(reel) else reel  # another cast has other voices
 
 
 @router.post("/reels/{reel_id}/assets", response_model=Reel)
@@ -923,7 +955,7 @@ async def delete_asset(reel_id: str, asset_id: str) -> Reel:
         if line.broll == asset_id:
             line.broll = ""
             if line.layout == "broll":
-                line.layout = "face" if reel.mode == "talking_head" else "explainer"
+                line.layout = "face" if filming.on_camera(reel) else "explainer"
     if reel.edit.music == asset_id:
         reel.edit.music = ""
     (store_mod.project_dir(reel.id) / asset.path).unlink(missing_ok=True)
@@ -1177,7 +1209,7 @@ def _make_cover(reel: Reel, root: Path) -> None:
 
     cover, src, at = root / "cover.jpg", Path(reel.video_path), max(reel.duration_sec, 3) / 3
     if not reel.video_path or not src.is_file():
-        asset = source_asset(reel)
+        asset = reel.take if filming.filmed(reel) else source_asset(reel)
         if asset is None or asset.kind != "video":
             return
         src, at = root / asset.path, min(1.0, asset.duration / 2)

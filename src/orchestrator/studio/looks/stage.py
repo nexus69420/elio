@@ -26,6 +26,8 @@ STOP = frozenset("a an the and or but so if of to in on at by for from with as i
                  "youre weve theyre theres thats dont didnt cant wont isnt lets were hes shes whats ive ill id one two way thing things "
                  "three four five six seven eight nine ten "
                  "hai hain ka ki ke ko se mein main aur ye yeh wo woh bhi toh to ne par pe kya".split())
+LIMP = frozenset("gets getting got keep keeps kept make makes made take takes took comes goes went puts lets works needs wants becomes says means seems uses acts "
+                 "holds stays gives like only never always even still".split())  # weak at the end of a headline
 _ORDINAL = ("first second third fourth fifth sixth firstly secondly thirdly next finally lastly last "
                     "pehla pehli pehle doosra doosri dusra teesra teesri tisra chautha aakhri पहला पहली पहले दूसरा दूसरी तीसरा तीसरी चौथा आखिरी")
 
@@ -82,6 +84,7 @@ class Shot:
     cut_rect: tuple = FULL
     move: float = 0.0  # seconds to glide here; 0 = a hard cut
     cap_y: Optional[float] = None  # top of the captions; None = under the chin
+    spelled: bool = False  # the picture already writes out every word, so no captions
     blur: bool = False  # footage as a soft dark backdrop
     zoom: bool = True  # the line's camera move applies
 
@@ -100,6 +103,7 @@ class L:
     image: Optional[Asset]
     items: list[str]
     stat: str
+    who: int = 0  # which character says it
 
     @property
     def dur(self) -> float:
@@ -111,7 +115,8 @@ class L:
 
     def icon(self) -> str:
         """The icon for what is being said, near the key word first."""
-        near = sorted(self.words, key=lambda w: abs(w.i - self.key.i))
+        counts = len(self.words) > 1 and (bare(self.words[0].text) in ORDINAL or bare(self.words[0].text) == "then")  # "First, move it": not a medal
+        near = sorted(self.words[counts:], key=lambda w: abs(w.i - self.key.i))
         return next((name for w in near if (name := icons.find(w.text))), "")
 
     def when(self, name: str) -> float:
@@ -121,7 +126,8 @@ class L:
 
 def weight(word: Said) -> tuple:
     b = bare(word.text)
-    return bool(re.search(r"\d", b)), b not in STOP and len(b) > 2, bool(icons.find(b)), len(b)
+    long = len(clean(word.text)) > 2  # not of b: bare() drops the vowel signs that make up much of a Hindi word
+    return bool(re.search(r"\d", b)), b not in STOP and b not in ORDINAL and long, bool(icons.find(b)), len(b)
 
 
 def key_word(words: list[Said]) -> Said:
@@ -138,6 +144,16 @@ def phrase_around(words: list[Said], key: Said, most: int = 3) -> str:
     while hi - lo + 1 < most and lo > 0 and not re.search(r"[,.;:!?।]$", words[lo - 1].text) \
             and bare(words[lo - 1].text) not in STOP:
         lo -= 1
+    while hi > at and bare(words[hi].text) in LIMP:  # "idea gets" says no more than "idea"
+        hi -= 1
+    for k in range(lo - 1, max(lo - 4, -1), -1):  # "not the problem": without its "not" it would say the opposite
+        if re.search(r"[,.;:!?।]$", words[k].text):
+            break
+        if re.search(r"^(not|no|never|without|cannot)$|n['’]t$", clean(words[k].text).lower()):
+            lo = k
+            break
+    if hi + 1 < len(words) and not re.search(r"[,.;:!?।]$", words[hi].text) and clean(words[hi + 1].text).lower() in ("nahi", "nahin", "नहीं"):
+        hi += 1
     return clean(" ".join(w.text for w in words[lo:hi + 1]))
 
 
@@ -180,6 +196,7 @@ class Stage:
     has_cut: bool
     total: float
     accent: str
+    seated: bool = False  # a 3D character behind a desk: the cut-out stops short of the frame's bottom
     lines: list[L] = field(default_factory=list)
     under: list[str] = field(default_factory=list)
     mid: list[str] = field(default_factory=list)
@@ -323,7 +340,7 @@ def _shot_js(st: Stage, sh: Shot, ln: L) -> None:
 def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: bool = False):
     from orchestrator.studio import footage
     from orchestrator.studio.composition import FPS, GSAP_SRC, MIN_CAPTION_SEC
-    from orchestrator.studio.edit import build_timeline
+    from orchestrator.studio.edit import build_timeline, meet_turns
     from orchestrator.studio.media import SFX
     from orchestrator.studio.music import tags as music_tags
     from orchestrator.studio.recipes import get_recipe
@@ -337,9 +354,11 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
     source = next((a for a in reel.assets if a.id == edit.source), None)
     if source is None:
         raise ValueError("The video this edit was made from is missing.")
+    if source.role == "take":
+        meet_turns(edit, tl)
     colors = {**look.colors, **({"accent": edit.accent} if edit.accent else {})}
     st = Stage(edit=edit, ratio=(source.width or 1080) / (source.height or 1920), face=source.face or [0.5, 0.38, 0.27],
-               has_cut=bool(source.cutout), total=tl.total, accent=colors["accent"])
+               has_cut=bool(source.cutout), seated=source.role == "take" and bool(source.face) and source.face[2] > 0.26, total=tl.total, accent=colors["accent"])
     by_id = {a.id: a for a in reel.assets}
 
     for line, span in zip(edit.lines, tl.line_spans):
@@ -354,7 +373,7 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
             layout = "face"
         phrase = clean(card.headline) if card and card.headline else phrase_around(words, key)
         st.lines.append(L(n=len(st.lines), start=span[0], end=span[1], words=words, line=line, key=key, phrase=phrase,
-                          layout=layout, image=image, items=list(card.items) if card else [], stat=card.stat if card else ""))
+                          layout=layout, image=image, items=list(card.items) if card else [], stat=card.stat if card else "", who=card.speaker if card else 0))
     for a, b in zip(st.lines, st.lines[1:]):
         a.end = max(a.end, b.start)  # a line's picture holds until the next line starts
     if st.lines:
@@ -389,6 +408,8 @@ def build_look_html(reel: Reel, look: Look, *, source_duration: float, preview: 
             while n + 1 < len(st.lines) and st.lines[n + 1].start <= start + 0.01:
                 n += 1
             ln, sh = st.lines[n], shots[n]
+            if sh.spelled and edit.caption != "style":  # the style's own captions handle this themselves
+                continue
             first = min(ln.words, key=lambda w: abs(w.start - start))
             words = [Said(first.i + k, t, a if g else 0.0, b) for k, (t, a, b) in enumerate(group)]  # the first frame has its words
             y = sh.cap_y

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { API, api, type Art, type CastMember, StudioStyle } from "../../api";
-import { artOf, asMember, useCast } from "../../components/cast/cast";
+import { asMember, useCast } from "../../components/cast/cast";
 import { CharacterDialog } from "../../components/cast/CharacterDialog";
 import { Portrait } from "../../components/cast/Portrait";
 import type { LoadedEditor } from "./useEditor";
@@ -71,7 +71,9 @@ function VideoVoice({ ed }: { ed: LoadedEditor }) {
 export function StylePanel({ ed }: { ed: LoadedEditor }) {
   const { styles, reel, base } = ed;
   const now = styles.find((s) => s.id === reel.style);
-  const offered = styles.filter((s) => !s.retired && (!s.recipe || s.recipe.modes.includes(reel.mode || "")));
+  const offered = styles.filter((s) => !s.retired && (!s.recipe || s.recipe.modes.includes(reel.mode || "") || (!!ed.art && s.recipe.kind === "look" && !s.mine)));
+  const places = styles.filter((s) => !s.retired && ["host", "cast3d"].includes(s.recipe?.section || ""));
+  const filmed = ed.kind === "look" && !ed.ownFace;
   const group = (s: StudioStyle) => (s.mine ? "mine" : s.recipe?.section || "edit");
   return (
     <>
@@ -83,18 +85,26 @@ export function StylePanel({ ed }: { ed: LoadedEditor }) {
           {now.retired && <p className="muted">This is an older style. It keeps working, and any style below replaces it.</p>}
         </div>
       )}
-      {artOf(now?.recipe?.section) && <VideoCast ed={ed} art={artOf(now?.recipe?.section)!} />}
+      {ed.art && <VideoCast ed={ed} art={ed.art} />}
+      {filmed && (
+        <label className="ed-field">
+          <span>Place</span>
+          <select value={reel.place} disabled={ed.busy || ed.active} onChange={(e) => ed.applyStyle(reel.style, e.target.value)}>
+            {places.map((s) => <option key={s.id} value={s.id}>{s.name}{s.recipe?.section === "cast3d" ? " (3D)" : ""}</option>)}
+          </select>
+        </label>
+      )}
       <VideoVoice ed={ed} />
-      <p className="muted">{ed.hasFace ? "Pick one and the video is cut again in that style. Words you cut stay cut." : "Pick one and the same words are acted out there."}</p>
+      <p className="muted">{ed.ownFace ? "Pick one and the video is cut again in that style. Words you cut stay cut." : ed.art ? "Pick an editing style and your characters are filmed and cut that way. Pick a place and they act it out there." : "Pick one and the same words are acted out there."}</p>
       {GROUPS.map(([id, title]) => {
         const list = offered.filter((s) => group(s) === id);
         return list.length > 0 && (
           <section key={id}>
-            <h4>{title}</h4>
+            <h4>{id === "edit" && ed.art ? "Editing styles" : title}</h4>
             <div className="ed-style-grid">
               {list.map((s) => (
                 <button key={s.id} type="button" disabled={ed.busy || ed.active} className={`ed-style ${reel.style === s.id ? "on" : ""}`} aria-pressed={reel.style === s.id} title={s.recipe?.rule || s.tagline} onClick={() => ed.applyStyle(s.id)}>
-                  <StylePic style={s} own={base && ed.hasFace && s.recipe?.kind === "look" ? `${base}looks/${s.id}.jpg` : ""} />
+                  <StylePic style={s} own={base && ed.ownFace && s.recipe?.kind === "look" ? `${base}looks/${s.id}.jpg` : ""} />
                   {s.name}
                 </button>
               ))}

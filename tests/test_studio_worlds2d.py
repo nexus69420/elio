@@ -1,4 +1,4 @@
-"""The 2D worlds and presenters: planning, languages, escaping and repeatable drawing. Nothing is rendered here."""
+"""The 2D worlds and filming in them: planning, languages, escaping and repeatable drawing. Nothing is rendered here."""
 from __future__ import annotations
 
 import json
@@ -86,7 +86,7 @@ def test_hindi_words_are_not_mistaken_for_others():
 def test_script_text_cannot_leave_its_place():
     beats, total = beats_of("Look </script><img src=x onerror=alert(1)> & done. Bye now friends.")
     beats[0].image, beats[0].image_kind = 'a"onload="x.jpg', "image"
-    for page in [worlds2d.build(w, beats, total) for w in worlds2d.WORLDS] + [worlds2d.presenter("dev", beats[0].words, total)]:
+    for page in [worlds2d.build(w, beats, total) for w in worlds2d.WORLDS] + [worlds2d.film("news-host", beats, total, [])]:
         assert "</script" not in page.script.lower() and "onerror=alert(1)>" not in page.script
         assert '"onload="' not in page.body
 
@@ -107,28 +107,20 @@ def test_drawing_depends_only_on_the_time():
         assert not re.search(r"Math\.random|Date\b|performance\.|setInterval|setTimeout|requestAnimationFrame|fetch\(|https?://(?!www\.w3\.org)", file.read_text()), file.name
 
 
-def test_presenters():
+def test_filming_a_character():
     beats, total = beats_of(SCRIPTS["english"])
-    words = [w for b in beats for w in b.words]
-    assert len(set(worlds2d.PRESENTERS)) == 4
-    for who in worlds2d.PRESENTERS:
-        room, keyed = worlds2d.presenter(who, words, total), worlds2d.presenter(who, words, total, screen="#00ff00")
-        assert "background: #00ff00" in keyed.css and "#00ff00" not in room.css
+    for place in (w for w in worlds2d.WORLDS if "cast" in worlds2d.WORLDS[w]):
+        take, matte = (worlds2d.film(place, beats, total, [], matte=m) for m in (False, True))
         # only the switch differs, so the person moves the same in both
-        assert room.script.replace('"screen":false', '"screen":true') == keyed.script
-        cx, cy, height = worlds2d.presenter_face(who)
+        assert take.script != matte.script and take.script.replace('"matte":false', '"matte":true') == matte.script
+        cx, cy, height = worlds2d.film_face([])
         assert 0 < cx < 1 and height / 2 < cy < 1 - height / 2
-    assert worlds2d.presenter("mei", [], 2.0).script
-    with pytest.raises(ValueError):
-        worlds2d.presenter("nobody", words, total)
-    with pytest.raises(ValueError):
-        worlds2d.presenter("mei", words, total, screen="green")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_scripts_parse(tmp_path):
     beats, total = beats_of(SCRIPTS["hindi"])
-    pages = {w: worlds2d.build(w, beats, total) for w in worlds2d.WORLDS} | {"presenter": worlds2d.presenter("asha", beats[0].words, total)}
+    pages = {w: worlds2d.build(w, beats, total) for w in worlds2d.WORLDS} | {"film": worlds2d.film("news-host", beats, total, [])}
     for name, page in pages.items():
         file = tmp_path / f"{name}.js"
         file.write_text(page.script)

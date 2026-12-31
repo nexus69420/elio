@@ -67,11 +67,16 @@ def cut_out(video: Path, dst: Path) -> bool:
         done = subprocess.run([str(exe), "mask", str(video), str(mask)], capture_output=True, text=True, timeout=1800)
         if done.returncode != 0 or not mask.exists():
             return False
-        # the mask is pulled in a touch so no light rim of the old background shows
-        media._run([media._tool("ffmpeg"), "-v", "error", "-y", "-i", str(video), "-i", str(mask), "-filter_complex",
-                    "[1]format=gray,curves=all='0/0 0.35/0 0.8/1 1/1'[m];[0][m]alphamerge,"
-                    f"scale=-2:'min({CUT_HEIGHT},ih)',format=yuva420p", "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30",
-                    "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-g", "30", "-auto-alt-ref", "0", str(made)],
-                   timeout=3600)
+        merge(video, mask, made)
         os.replace(made, dst)
     return True
+
+
+def merge(video: Path, mask: Path, dst: Path) -> None:
+    """The video where the mask is white, see-through where it is black."""
+    # the mask is pulled in a touch so no light rim of the old background shows
+    media._run([media._tool("ffmpeg"), "-v", "error", "-y", "-i", str(video), "-i", str(mask), "-filter_complex",
+                "[1]format=gray,curves=all='0/0 0.35/0 0.8/1 1/1'[m];[0][m]alphamerge,"
+                f"scale=-2:'min({CUT_HEIGHT},ih)',format=yuva420p", "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30",
+                "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-g", "30", "-auto-alt-ref", "0", str(dst)],
+               timeout=3600)

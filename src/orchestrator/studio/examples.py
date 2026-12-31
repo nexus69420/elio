@@ -4,7 +4,7 @@
     python -m orchestrator.studio.examples kinetic    # just these (always re-rendered)
 
 The Director's rules, the blocks, the captions and the renderer are the ones a creator's video goes through;
-only the footage is ours (see samples.py). A manifest records the pace each example came out at.
+only the footage is ours (see samples.py), or one stock clip for "Edit my video" (see stock.py). A manifest records the pace each example came out at.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from orchestrator.studio import media, render, samples
+from orchestrator.studio import media, render, samples, stock
 from orchestrator.studio.recipes import CATALOG_DIR, Recipe, load_all
 from orchestrator.studio.transcribe import TranscribeError
 
@@ -158,6 +158,8 @@ def fingerprint(recipe: Recipe) -> str:
         cast = json.dumps(world["cast"]) if "cast" in world else ""
         return hashlib.sha256((recipe.world + world["sample_prompt"] + cast).encode()).hexdigest()[:16]
     text = recipe.fingerprint_json() + json.dumps(STYLES[recipe.skin], sort_keys=True)
+    if recipe.id in stock.PREVIEWS:
+        text += json.dumps([*stock.PREVIEWS[recipe.id], stock.CLIP.name, stock.LIGHTER])
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
@@ -168,34 +170,12 @@ def manifest() -> dict[str, Any]:
         return {}
 
 
-def _drawn_presenter(recipe: Recipe, words: list, audio: Path, total: float, folder: Path) -> tuple[Path, Path, list[float]]:
-    """A drawn person saying the script to camera, with the same take on a clear background: (video, cut-out, face box)."""
-    from orchestrator.studio import worlds2d
-    from orchestrator.studio.worlds import wrap_page
-
-    who = worlds2d.PRESENTERS[recipe.example.look % len(worlds2d.PRESENTERS)]
-    said = [(w.text, w.start, w.end) for w in words]
-    takes = []
-    for name, screen in (("room", ""), ("key", "#00ff00")):
-        take = folder / name
-        take.mkdir(parents=True)
-        page = worlds2d.presenter(who, said, total, screen=screen)
-        (take / "index.html").write_text(wrap_page(page, total, title="Sample presenter"))
-        (take / "meta.json").write_text(json.dumps({"id": "presenter", "name": "Sample presenter"}))
-        takes.append(render.render(take, take / "out.mp4", "draft"))
-    video, cut = folder / "speaker.mp4", folder / "cut.webm"
-    media._run([media._tool("ffmpeg"), "-v", "error", "-y", "-i", str(takes[0]), "-i", str(audio), "-map", "0:v", "-map", "1:a",
-                "-c:v", "libx264", "-crf", "18", "-g", "15", "-pix_fmt", "yuv420p", "-c:a", "copy", "-shortest", str(video)])
-    media._run([media._tool("ffmpeg"), "-v", "error", "-y", "-i", str(takes[1]), "-vf", "chromakey=0x00ff00:0.16:0.06,despill=green,format=yuva420p",
-                "-an", "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "realtime", "-cpu-used", "8", "-g", "15", "-auto-alt-ref", "0", str(cut)])
-    return video, cut, worlds2d.presenter_face(who)
-
-
 def _new_style(recipe: Recipe, root: Path, project: Path):
     """The video behind a look's or a world's example, made the way a creator's own would be."""
     from orchestrator.studio import voice, worlds
     from orchestrator.studio.edit import lines_from_storyboard
-    from orchestrator.studio.editor_pipeline import seat
+    from orchestrator.studio.editor_pipeline import seat, study_speaker, wants_cutout
+    from orchestrator.studio.music import add_track
     from orchestrator.studio.schemas import Edit, Reel
 
     if recipe.world:
@@ -210,12 +190,15 @@ def _new_style(recipe: Recipe, root: Path, project: Path):
         reel.cast = cast
         reel.edit = Edit(source="as_voice" if provider != "none" else "", words=words, lines=lines, max_pause=3.0, cut_fillers=False, caption="style")
         return reel, total
-    audio, words, total = _voice(recipe, root)
-    video, cut, face = _drawn_presenter(recipe, words, audio, total, root / "presenter")
-    shutil.copy2(video, project / "media/voice.mp4")
-    shutil.copy2(cut, project / "media/cut.webm")
+    preview = stock.PREVIEWS[recipe.id]
+    words, total = stock.words(preview.script)
+    stock.take(preview, total, project / "media/voice.mp4")
     reel = example_reel(recipe, words, total)
-    reel.assets[0].face, reel.assets[0].cutout = face, "media/cut.webm"
+    study_speaker(project, reel.assets[0], wants_cutout(recipe.id))
+    if wants_cutout(recipe.id) and not reel.assets[0].cutout:
+        raise media.MediaError("The speaker could not be cut out of the background here (it needs a Mac with Swift).")
+    reel.edit.music = add_track(reel.assets, project, preview.music).id
+    reel.edit.music_volume = 0.5  # nobody speaks, so the music carries it
     return reel, total
 
 
@@ -275,7 +258,7 @@ def info(style_id: str) -> dict[str, Any] | None:
         return None
     v = made["made_from"][:8]
     return {"video": f"/studio-media/examples/{style_id}.mp4?v={v}", "poster": f"/studio-media/examples/{style_id}.jpg?v={v}",
-            "seconds": made["seconds"], "typical_shot": made["typical_shot"]}
+            "seconds": made["seconds"], "typical_shot": made["typical_shot"], "footage": stock.LABEL if style_id in stock.PREVIEWS else ""}
 
 
 def main(ids: list[str]) -> int:

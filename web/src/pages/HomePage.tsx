@@ -38,8 +38,8 @@ const LENGTHS = [15, 30, 45, 60, 90];
 const WRITE_IN = [{ id: "", name: "Language of my idea" }, { id: "english", name: "English" }, { id: "hinglish", name: "Hinglish" }, { id: "hindi", name: "Hindi" }];
 
 /** What has been filled in so far. It outlives the page, so a trip to Styles doesn't lose it. */
-type Draft = { kind: Kind; from: From; pick: string; script: string; prompt: string; source: File[]; broll: File[]; music: File[]; track: string; seconds: number; tongue: string; language: string; casts: Record<Art, CastMember[]> };
-const BLANK: Draft = { kind: "edit", from: "script", pick: "", script: "", prompt: "", source: [], broll: [], music: [], track: "", seconds: 30, tongue: "", language: "", casts: { "2d": [], "3d": [] } };
+type Draft = { kind: Kind; from: From; pick: string; cut: string; script: string; prompt: string; source: File[]; broll: File[]; music: File[]; track: string; seconds: number; tongue: string; language: string; casts: Record<Art, CastMember[]> };
+const BLANK: Draft = { kind: "edit", from: "script", pick: "", cut: "", script: "", prompt: "", source: [], broll: [], music: [], track: "", seconds: 30, tongue: "", language: "", casts: { "2d": [], "3d": [] } };
 let draft = BLANK;
 
 export function HomePage() {
@@ -51,6 +51,7 @@ export function HomePage() {
   const [script, setScript] = useState(draft.script);
   const [writer, setWriter] = useState(true);
   const [pick, setPick] = useState(pickedStyle || draft.pick);
+  const [cut, setCut] = useState(draft.cut); // an editing style on the characters; "" = the scene as it is
   const [prompt, setPrompt] = useState(draft.prompt);
   const [source, setSource] = useState(draft.source);
   const [broll, setBroll] = useState(draft.broll);
@@ -68,7 +69,7 @@ export function HomePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => { draft = { kind, from, pick, script, prompt, source, broll, music, track, seconds, tongue, language, casts }; }, [kind, from, pick, script, prompt, source, broll, music, track, seconds, tongue, language, casts]);
+  useEffect(() => { draft = { kind, from, pick, cut, script, prompt, source, broll, music, track, seconds, tongue, language, casts }; }, [kind, from, pick, cut, script, prompt, source, broll, music, track, seconds, tongue, language, casts]);
   useEffect(() => {
     if (!castList) return;
     const first = (a: Art) => [asMember(castList.characters.find((c) => !c.mine && c.art === a)!)];
@@ -82,6 +83,8 @@ export function HomePage() {
     return kind === "edit" ? !!s.recipe?.modes.includes("talking_head") : kind === "world" && from === "voice" && !!s.recipe?.modes.includes("voiceover");
   }), [all, kind, from]);
   const selected = styles.find((s) => s.id === pick) || styles[0];
+  const cuts = useMemo(() => all.filter((s) => !s.retired && !s.mine && s.recipe?.section === "edit" && s.recipe.kind === "look"), [all]);
+  const cutting = art && cuts.some((s) => s.id === cut) ? cut : "";
 
   useEffect(() => {
     api<StudioStyle[]>("/v1/studio/styles").then(setStyles).catch((e) => setError(errorText(e)));
@@ -139,7 +142,8 @@ export function HomePage() {
     try {
       const form = new FormData();
       form.append("mode", kind === "edit" ? "talking_head" : from === "voice" ? "voiceover" : "faceless");
-      form.append("style", selected.id);
+      form.append("style", cutting || selected.id);
+      if (cutting) form.append("place", selected.id);
       if (!fromFile) form.append("script", script.trim());
       form.append("language", fromFile ? language : "");
       if (art) form.append("cast", JSON.stringify(cast));
@@ -173,7 +177,7 @@ export function HomePage() {
   const brollPick = (label: string, hint: string) => (
     <FilePick label={label} accept="video/*,image/*" multiple files={broll} onFiles={setBroll} hint={hint} />
   );
-  const pictures = kind === "edit" ? "Clips or photos to cut away to" : "Shown inside the scene as the story goes";
+  const pictures = kind === "edit" ? "Clips or photos to cut away to" : cutting ? "Clips or photos to cut away to" : "Shown inside the scene as the story goes";
   const added = [broll.length && "pictures", (music.length || track) && "music", fromFile && language && LANGUAGES.find((l) => l.id === language)!.name.split(" ")[0]].filter(Boolean);
 
   return (
@@ -255,7 +259,14 @@ export function HomePage() {
           )}
         </div>
 
-        <StyleStrip title={art ? "Where are they?" : undefined} styles={styles} value={selected?.id || ""} onChange={setPick} onBrowse={browse} />
+        <StyleStrip title={art ? "Where are they?" : undefined} styles={styles} value={selected?.id || ""} onChange={setPick} onBrowse={browse} keys={!cutting} />
+        {art && (
+          <div className="home-cut">
+            <Segmented label="How is it edited?" options={[{ id: "scene", label: "Acted out in the scene" }, { id: "cut", label: "Cut in an editing style" }]} value={cutting ? "cut" : "scene"} onChange={(v) => setCut(v === "cut" ? cuts[0]?.id || "" : "")} />
+            {cutting && <p className="muted home-note">Elio films {cast.length > 1 ? "your characters" : cast[0]?.name || "your character"} talking there, then edits it like a video of a person. The examples show a real speaker.</p>}
+          </div>
+        )}
+        {cutting && <StyleStrip title="Editing style" styles={cuts} value={cutting} onChange={setCut} onBrowse={browse} />}
 
         {error && <div className="alert" role="alert">{error}</div>}
         <div className="home-go">

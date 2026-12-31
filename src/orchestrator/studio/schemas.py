@@ -226,6 +226,8 @@ class Reel(BaseModel):
     mode: str = "faceless"  # see VIDEO_MODES
     script: str = ""  # the creator's own words, spoken exactly as written (animated videos)
     cast: list[Member] = Field(default_factory=list)  # who plays each speaker, in a place (cast.py)
+    place: str = ""  # an editing style on a character: where they are filmed (a world with a cast)
+    take: Optional[Asset] = None  # that footage; its name says what it was filmed from (filming.py)
     recorded: list[str] = Field(default_factory=list)  # the voice each line was recorded with
     edit: Optional[Edit] = None  # None: made by the old prompt-only pipeline
     assets: list[Asset] = Field(default_factory=list)

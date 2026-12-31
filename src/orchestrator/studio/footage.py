@@ -122,8 +122,12 @@ def build_footage_html(reel: Reel, *, source_duration: float, preview: bool = Fa
         from orchestrator.studio.worlds import build_world_html
 
         return build_world_html(reel, recipe.world, source_duration=source_duration, preview=preview)
+    from orchestrator.studio import filming
+
+    reel = filming.on_set(reel)
+    edit = reel.edit
     on_camera = _asset(reel, edit.source)
-    if recipe is not None and recipe.look and reel.mode == "talking_head" and on_camera is not None and on_camera.kind == "video":
+    if recipe is not None and recipe.look and filming.on_camera(reel) and on_camera is not None and on_camera.kind == "video":
         from orchestrator.studio.looks import LOOKS, build_look_html
 
         return build_look_html(reel, LOOKS[recipe.look], source_duration=source_duration, preview=preview)

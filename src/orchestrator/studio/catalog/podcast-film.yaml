@@ -8,7 +8,7 @@ rule: "Warm film grain, slow framing, and a quote panel only when the line deser
 look: podcast-film
 shots:
   opener: face
-  cycle: [split, face, face, split]
+  cycle: [face, split, face, face]
   broll_every: 5
   cameras: [push, hold, pull]
 pace: {shot: [2.4, 6.0], longest_shot: 8, longest_still: 3.5, max_pause: 0.35, line_words: 14, min_line: 1.4}

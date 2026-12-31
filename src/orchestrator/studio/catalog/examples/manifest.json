@@ -21,10 +21,10 @@
    "popin",
    "face"
   ],
-  "made_from": "686226fdfc0712b2",
+  "made_from": "79184b22212a496d",
   "notes": [],
-  "seconds": 8.6,
-  "typical_shot": 2.75
+  "seconds": 9.6,
+  "typical_shot": 2.86
  },
  "big-type": {
   "hits": [],
@@ -185,10 +185,10 @@
    "popin",
    "face"
   ],
-  "made_from": "31290f5508084584",
+  "made_from": "a9c39b950f3870be",
   "notes": [],
-  "seconds": 9.3,
-  "typical_shot": 2.76
+  "seconds": 9.1,
+  "typical_shot": 2.39
  },
  "clear-explainer": {
   "hits": [],
@@ -391,10 +391,10 @@
    "popin",
    "face"
   ],
-  "made_from": "0a3076fe95d6592d",
+  "made_from": "ad743f4f552c2063",
   "notes": [],
-  "seconds": 8.1,
-  "typical_shot": 1.96
+  "seconds": 10.3,
+  "typical_shot": 2.7
  },
  "ink-room": {
   "hits": [],
@@ -511,7 +511,7 @@
    "popin",
    "popin"
   ],
-  "made_from": "9752b67f3ce589c0",
+  "made_from": "b3858ed02878ba72",
   "notes": [],
   "seconds": 11.3,
   "typical_shot": 2.79
@@ -545,10 +545,10 @@
    "popin",
    "explainer"
   ],
-  "made_from": "4c460a8dc388d2e5",
+  "made_from": "551f39b1675fe164",
   "notes": [],
-  "seconds": 8.7,
-  "typical_shot": 2.3
+  "seconds": 10.0,
+  "typical_shot": 2.6
  },
  "midnight": {
   "hits": [],
@@ -659,12 +659,13 @@
   "layouts": [
    "popin",
    "explainer",
-   "split"
+   "split",
+   "face"
   ],
-  "made_from": "480599ebf3fcf08e",
+  "made_from": "1f70f8a560593d16",
   "notes": [],
-  "seconds": 8.5,
-  "typical_shot": 2.08
+  "seconds": 9.9,
+  "typical_shot": 2.36
  },
  "paper-cut": {
   "hits": [],
@@ -674,10 +675,10 @@
    "popin",
    "face"
   ],
-  "made_from": "b907cf7cd8e30df6",
+  "made_from": "cbcafb6442b79d23",
   "notes": [],
-  "seconds": 9.5,
-  "typical_shot": 2.47
+  "seconds": 10.7,
+  "typical_shot": 2.73
  },
  "paper-theatre": {
   "hits": [],
@@ -752,14 +753,14 @@
   "hits": [],
   "layouts": [
    "face",
-   "split",
    "face",
+   "split",
    "face"
   ],
-  "made_from": "fc6b57739f4f3b20",
+  "made_from": "b494fada6742f455",
   "notes": [],
-  "seconds": 11.1,
-  "typical_shot": 2.86
+  "seconds": 11.3,
+  "typical_shot": 2.9
  },
  "postcard": {
   "hits": [],
@@ -799,10 +800,10 @@
    "explainer",
    "face"
   ],
-  "made_from": "62dbf98a20ecb6f2",
+  "made_from": "ac8945ed06ef226a",
   "notes": [],
-  "seconds": 8.1,
-  "typical_shot": 2.54
+  "seconds": 8.4,
+  "typical_shot": 2.43
  },
  "scrapbook": {
   "hits": [],
@@ -946,12 +947,13 @@
   "layouts": [
    "split",
    "split",
+   "popin",
    "split"
   ],
-  "made_from": "b031744841d6a7e2",
+  "made_from": "69fd9ad7f662af9c",
   "notes": [],
-  "seconds": 9.2,
-  "typical_shot": 3.38
+  "seconds": 8.9,
+  "typical_shot": 2.36
  },
  "whiteboard": {
   "hits": [],

@@ -59,7 +59,8 @@ export function EditorPage() {
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, []);
-  const src = base && edit?.words?.length ? `${base}preview.html?v=${ed.previewKey}` : "";
+  const filming = ed.kind === "look" && !!ed.place && reel?.status === "ingesting"; // no footage of the characters yet
+  const src = base && edit?.words?.length && !filming ? `${base}preview.html?v=${ed.previewKey}` : "";
   useEffect(() => { loaded.current = false; }, [src]);
 
   function send(cmd: string, extra: Record<string, unknown> = {}) {
@@ -217,7 +218,7 @@ export function EditorPage() {
           {edit && <AskBar ed={ed} />}
         </section>
         <Stage
-          ref={frame} src={src} failed={failed} waiting={failed ? "No preview" : reel?.stage_detail && !edit?.words?.length ? reel.stage_detail : "Loading"} time={time} total={timeline?.total || 0} playing={playing} muted={muted}
+          ref={frame} src={src} failed={failed} waiting={failed ? "No preview" : reel?.stage_detail && (filming || !edit?.words?.length) ? reel.stage_detail : "Loading"} time={time} total={timeline?.total || 0} playing={playing} muted={muted}
           onLoad={onFrameLoad} onPlay={() => play(!playing)} onSeek={seek}
           onMute={() => { send("mute", { value: !muted }); setMuted(!muted); }}
         />

@@ -18,6 +18,7 @@ from orchestrator.studio.acting import Beat, Page
 from orchestrator.studio.blocks.base import plays
 from orchestrator.studio.cast import Member
 from orchestrator.studio.cast import seats as cast_seats
+from orchestrator.studio.edit import turn
 from orchestrator.studio.schemas import Asset
 
 JS_DIR = Path(__file__).with_name("world2d_js")
@@ -380,32 +381,18 @@ def _page(data: dict[str, Any], files: list[str], bg: str, faces: list[str], med
     return Page(css=css, body=body, script=script, fonts=list(faces))
 
 
-# One person talking to their own camera: stand-in footage to show what a talking-head look does.
-PRESENTERS = ("asha", "dev", "mei", "theo")
-
-
-def presenter(who: str, words: list[tuple[str, float, float]], total: float, *, screen: str = "") -> Page:
-    """A webcam-style shot of one person saying `words`. `screen` swaps the room for a flat colour and changes nothing else."""
-    if who not in PRESENTERS:
-        raise ValueError(f"Unknown presenter: {who}")
-    if screen and not re.fullmatch(r"#[0-9a-fA-F]{6}", screen):
-        raise ValueError("The screen colour must look like #00ff00")
-    beats: list[Beat] = []
-    said: list[tuple[str, float, float]] = []
-    for word in words or [("m", 0.0, max(total, 0.1))]:
-        said.append(tuple(word))
-        if re.search(r"[.!?।]$", word[0]):
-            beats.append(Beat(said[0][1], said[-1][2], said))
-            said = []
-    if said:
-        beats.append(Beat(said[0][1], said[-1][2], said))
+def film(world_id: str, beats: list[Beat], total: float, cast: list[Member], *, matte: bool = False) -> Page:
+    """Whoever is talking, close up in this place, for an editing style to work on (see filming.py)."""
+    world = WORLDS[world_id]
     data = plan(beats, total)
-    data.update(accent="#e8a21f", captions=False, font=f"Avenir Next, {HINDI}, sans-serif", world="presenter", who=who, wear=_wear(Member(character=who)), screen=bool(screen))
-    return _page(data, [*PEOPLE, "people.js"], screen or "#d8c8b0", [])
+    for one, two in zip(data["shots"], data["shots"][1:]):  # an editing style changes its framing on this frame
+        if one["sp"] != two["sp"]:
+            one["b"] = two["a"] = round(turn(beats[one["beat"]].words[-1][2], two["a"]) - 0.001, 3)
+    data.update(accent=world["accent"], captions=False, font=f"{world['font']}, {HINDI}, sans-serif", world="film", place=world["place"],
+                cast=[_wear(m) for m in seats(world_id, beats, cast)], matte=matte)
+    return _page(data, [*PEOPLE, "places.js", "people.js"], "#000" if matte else world["bg"], world["faces"])
 
 
-def presenter_face(who: str) -> list[float]:
-    """Where the face is: centre x, centre y and height (chin to hairline), as fractions of the frame."""
-    if who not in PRESENTERS:
-        raise ValueError(f"Unknown presenter: {who}")
+def film_face(cast: list[Member]) -> list[float]:
+    """Where the face is in that shot: centre x, centre y and height (chin to hairline), as fractions of the frame."""
     return [0.5, 0.396, 0.25]

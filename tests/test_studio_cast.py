@@ -138,7 +138,7 @@ def test_a_new_voice_records_the_lines_again(client, monkeypatch):
     done = asyncio.run(revoice(reel.id))
     assert done.status.value == "editing" and not done.error
     assert [w.text for w in done.edit.words] == [w.text for w in reel.edit.words] and done.edit.words[2].cut
-    assert done.recorded[0] == "Tessa@1.0" and done.recorded == spoken_by(done)
+    assert done.recorded[0].startswith("Tessa@1.0*") and done.recorded == spoken_by(done)
 
 
 def test_saved_characters_come_back(client):

@@ -69,10 +69,26 @@ function boardAt(c, b, u, D, media) { // u: seconds since the beat began
   if (b.headline) show(0.1, () => { const lines = tall ? 4 : mark ? 2 : 4, width = w - pad * 2, top = y + (big ? big + w * 0.05 : 0), r = wrap(g, b.headline, width, Math.min(w * (mark ? 0.125 : 0.16), (h - top - pad * 0.6) / lines / 1.12), lines), used = r.rows.length * r.size * 1.12; head(pad, top + Math.max(0, (h - pad * 0.6 - top - used) / 2), width, r.size, lines, "center"); });
 }
 
+/** Filming for an editing style: one person close up. The matte is the same take as a white shape on black. */
+function filmed(S, D) {
+  if (S.panel) S.panel.g.visible = false;
+  if (S.laptop) S.laptop.visible = false; // from this close it hides the mouth of whoever sits behind it
+  if (D.film !== "matte") return;
+  const { scene } = S, flat = (c) => new T.MeshBasicMaterial({ color: c, side: T.DoubleSide, fog: false }), white = flat("#fff"), black = flat("#000"), roots = S.actors.map((a) => a.root);
+  scene.background = new T.Color("#000"); scene.fog = null;
+  const paint = (o, m) => o.traverse((x) => { if (x.isMesh) { if (m === black && x.material.transparent) x.visible = false; else x.material = m; } }); // what stands in front of them still hides them
+  scene.children.forEach((c) => paint(c, roots.includes(c) ? white : black));
+}
+function closeUp(a, p) { // the same place in the frame for everyone, however big their head is
+  const o = a.o, k = a.root.scale.y, tall = (o.creature ? 1.5 : o.head.h * 1.42) * k, f = a.headPos, far = tall * 7.4, turn = a.root.rotation.y * 0.5;
+  return [V(f.x + Math.sin(turn) * far, f.y + tall * 0.1, f.z + Math.cos(turn) * far), V(f.x, f.y - tall * 0.42, f.z), 30, far, 0.9];
+}
+
 function play(D, tl) {
   const W = WORLDS[D.world], canvas = document.getElementById("w3"); Object.assign(LOOK, W.look); inkLine.uniforms.w.value = LOOK.line || 0;
-  const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, canvas.width / canvas.height, 1, 180), eye = lens(canvas, scene, camera, W.lens), S = { scene, camera, r: eye.r };
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(30, canvas.width / canvas.height, 1, 180), eye = lens(canvas, scene, camera, D.film === "matte" ? { ...W.lens, glow: 0, dark: 0 } : W.lens), S = { scene, camera, r: eye.r };
   if (!D.acts.length) return; W.build(S, D);
+  if (D.film) filmed(S, D);
   S.actors.forEach((a, i) => { a.seed = i * 1.7 + 0.6; const o = a.o; a.headPos = a.root.position.clone(); a.headPos.y += a.root.scale.y * ((a.hipY || 0) + (o.creature ? o.creature.lift : o.chest.h + 0.04) + (o.block ? 0.85 : o.creature ? 0.3 : o.head.h * 0.86)); });
   const toward = (rig, point, most) => { // cheat towards the lens, as stage actors do, so faces stay readable
     const h = rig.headPos, d = point.clone().sub(h), c = camera.position.clone().sub(h), a = Math.atan2(c.x, c.z), y = a + clamp(Math.atan2(d.x, d.z) - a, -most, most), r = Math.max(Math.hypot(d.x, d.z), 1.5); return h.clone().add(V(Math.sin(y) * r, d.y, Math.cos(y) * r));
@@ -93,11 +109,12 @@ function play(D, tl) {
   function draw(t) {
     t = clamp(t, 0, D.total); if (Math.abs(t - last) < 1e-5 && !dirty) return; last = t;
     const shot = find(D.shots, t), beat = find(D.beats, t), n = D.beats.indexOf(beat), p = clamp((t - shot.s) / Math.max(shot.e - shot.s, 0.1)), face = (i) => S.actors[Math.min(i || 0, S.actors.length - 1)].headPos;
-    const [pos, to, fov, focus, soft] = W.shot(S, shot, smooth(p) * 0.4 + p * 0.6, face, t, D); const hand = pos.distanceTo(to) * 0.0016;
+    const [pos, to, fov, focus, soft] = D.film ? closeUp(S.actors[shot.who || 0], p) : W.shot(S, shot, smooth(p) * 0.4 + p * 0.6, face, t, D); const hand = pos.distanceTo(to) * 0.0016;
     camera.position.set(pos.x + sway(t * 0.7, 3) * hand, pos.y + sway(t * 0.8, 9) * hand, pos.z); camera.up.set(0, 1, 0); camera.fov = fov; camera.updateProjectionMatrix(); camera.lookAt(to.x + sway(t * 0.6, 5) * hand, to.y + sway(t * 0.9, 2) * hand, to.z); camera.updateMatrixWorld();
     W.tick && W.tick(S, t, D, shot, beat, aim);
+    if (D.film) S.actors.forEach((a, i) => { a.root.visible = i === (shot.who || 0); });
     S.actors.forEach((a, i) => { perform(a, D.acts[i], t, aim, W.snap || 1); a.legs && stepLegs(a, null); });
-    const u = t - beat.s, hush = W.reads && !W.reads.includes(shot.cam), m = media[n], ok = !hush && m && m.ok, // a close shot would only show half the words
+    const u = t - beat.s, hush = D.film || W.reads && !W.reads.includes(shot.cam), m = media[n], ok = !hush && m && m.ok, // a close shot would only show half the words
       key = n + ":" + (ok ? (m.video ? u.toFixed(3) : Math.min(u, 4).toFixed(2)) : Math.min(u, beat.board.settle).toFixed(3)) + ok + hush;
     if (key !== board || dirty) { boardAt(S.panel.c, hush ? BLANK : beat.board, u, D, ok ? m.el : null); S.panel.c.map.needsUpdate = true; board = key; }
     dirty = false; eye.draw(focus, soft);

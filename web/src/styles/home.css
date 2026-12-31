@@ -42,6 +42,8 @@
 .home-extras-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-items: center; gap: var(--s3); margin-top: var(--s2); }
 
 .home-look { min-width: 0; }
+.home-cut { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.home-cut .home-note { margin: 0; }
 .home-look-head { display: flex; align-items: center; gap: var(--s3); min-height: var(--ctl); margin-bottom: var(--s2); }
 .home-look-head h2 { flex: none; }
 .home-look-head > .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

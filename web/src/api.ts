@@ -225,6 +225,7 @@ export type Reel = {
   posts?: StudioPost[];
   mode?: VideoMode;
   cast?: CastMember[];
+  place?: string; // an editing style on characters: where they are filmed
   edit?: StudioEdit | null;
   assets?: StudioAsset[];
   quality?: string;
@@ -260,7 +261,7 @@ export type StudioStyle = {
   mine?: boolean; // learned in Style Lab
   skin?: string;
   lab_id?: string;
-  example?: { video: string; poster: string; seconds: number; typical_shot: number }; // rendered by Elio
+  example?: { video: string; poster: string; seconds: number; typical_shot: number; footage?: string }; // rendered by Elio; `footage` labels a clip that is not ours
 };
 
 export type RecipeMove = { when: string; do: string; secs: number; ease: string; note: string };

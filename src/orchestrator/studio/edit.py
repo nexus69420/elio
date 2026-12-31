@@ -5,6 +5,8 @@ same thing and the composition is rebuilt from it.
 """
 from __future__ import annotations
 
+import asyncio
+import math
 import json
 import re
 from difflib import SequenceMatcher
@@ -50,6 +52,28 @@ class Timeline:
     word_times: dict[int, tuple[float, float]] = field(default_factory=dict)  # kept word -> output (start, end)
     line_spans: list[Optional[tuple[float, float]]] = field(default_factory=list)  # per edit.lines
     total: float = 0.0
+
+
+def turn(before: float, start: float) -> float:
+    """When a filmed take goes to the next speaker: a whole frame, just ahead of their first word and never over the last one's."""
+    return max(math.floor((start - PAD_IN) * 30), math.ceil(before * 30)) / 30
+
+
+def meet_turns(edit: Edit, tl: Timeline) -> None:
+    """Start each new speaker's line on the very frame the take goes to them, or the last speaker shows in the new framing."""
+    shown = [n for n, span in enumerate(tl.line_spans) if span]
+    for p, n in zip(shown, shown[1:]):
+        a, b = edit.lines[p], edit.lines[n]
+        if (a.card.speaker if a.card else 0) == (b.card.speaker if b.card else 0):
+            continue
+        start, end = tl.line_spans[n]
+        seg = max((s for s in tl.segments if s.start <= start + 0.001), key=lambda s: s.start)
+        if start - seg.start < 0.002:
+            continue  # the footage is cut here too
+        at = turn(edit.words[b.first - 1].end, edit.words[b.first].start) - seg.media_start + seg.start
+        at = round(math.ceil(at * 30 - 0.02) / 30 - 0.001, 3)  # a hair early, so rounding never makes it miss its frame
+        if seg.start < at < end - 0.1 and at > tl.line_spans[p][0] + 0.1:
+            tl.line_spans[p], tl.line_spans[n] = (tl.line_spans[p][0], at), (at, end)
 
 
 def build_timeline(edit: Edit, source_duration: float) -> Timeline:
@@ -244,15 +268,16 @@ def layout_for(k: int, *, has_face: bool, has_broll: bool, shots=None) -> str:
     return layout
 
 
-def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None) -> list[Line]:
+def plan_lines(words: list[Word], mode: str, broll: list[Asset], recipe=None, parts: Optional[list[tuple[int, int]]] = None) -> list[Line]:
     """Rule-based director, used without a model (and as the fallback for any bad model output).
 
     It follows the style recipe: its shot order, B-roll rhythm and camera moves, then its block moves
     (frame blocks take over the lines their trigger picks, hit blocks land on the words theirs picks).
+    No line crosses the edge of a part (first word, last word), so each keeps one speaker.
     """
     pace = recipe.pace if recipe is not None else None
-    spans = split_lines(words, max_words=pace.line_words, min_words=min(3, pace.line_words),
-                        min_secs=pace.min_line) if pace is not None else split_lines(words)
+    how = {"max_words": pace.line_words, "min_words": min(3, pace.line_words), "min_secs": pace.min_line} if pace is not None else {}
+    spans = [(a + x, a + y) for a, b in (parts or [(0, len(words) - 1)]) for x, y in split_lines(words[a:b + 1], **how)]
     has_face = mode == "talking_head"
     shots = recipe.shots if recipe is not None else None
     cameras = shots.cameras if shots is not None else ["push", "punch", "hold"]
@@ -440,8 +465,8 @@ def director_spec() -> str:
 
 
 async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
-                 instructions: str = "", model: str = "") -> list[Line]:
-    base = plan_lines(words, mode, broll, recipe)
+                 instructions: str = "", model: str = "", parts: Optional[list[tuple[int, int]]] = None, patience: float = 90) -> list[Line]:
+    base = plan_lines(words, mode, broll, recipe, parts)
     client = llm_mod.llm_client
     if client.stub or not base or (recipe is not None and recipe.world):
         return base
@@ -452,9 +477,9 @@ async def direct(words: list[Word], mode: str, broll: list[Asset], recipe=None,
             f"B-roll assets: {assets}\n\nLines (the draft already follows the style; improve it, keep its rhythm):\n"
             f"{listing}")
     try:
-        parsed, _ = await client.chat_json(system=(instructions + "\n\n" if instructions else "") + director_spec(),
-                                           user=user, model=model or None, temperature=0.5, role="supervisor",
-                                           required_keys=("lines",))
+        ask = client.chat_json(system=(instructions + "\n\n" if instructions else "") + director_spec(),
+                               user=user, model=model or None, temperature=0.5, role="supervisor", required_keys=("lines",))
+        parsed, _ = await asyncio.wait_for(ask, patience)  # a free model can take minutes; nobody should wait that long for a small gain
     except Exception:  # noqa: BLE001 - the rule-based plan is always usable
         return base
     ids = {a.id for a in broll}

@@ -62,6 +62,14 @@ def revoice_job(self, reel_id: str) -> dict:
     return {"id": reel.id, "status": reel.status.value}
 
 
+@celery_app.task(name="studio.film", bind=True)
+def film_job(self, reel_id: str) -> dict:
+    from orchestrator.studio.editor_pipeline import film
+
+    reel = asyncio.run(film(reel_id))
+    return {"id": reel.id, "status": reel.status.value}
+
+
 @celery_app.task(name="studio.preview_looks", bind=True)
 def preview_looks_job(self, reel_id: str) -> int:
     from orchestrator.studio import store

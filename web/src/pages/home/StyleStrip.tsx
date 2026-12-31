@@ -48,8 +48,8 @@ function LivePreview({ style, playing }: { style: StudioStyle; playing: boolean 
 }
 
 /** Every look that fits the video, side by side. Arrow keys move the choice from anywhere but a text field. */
-export function StyleStrip({ title = "Choose a style", styles, value, onChange, onBrowse }: {
-  title?: string; styles: StudioStyle[]; value: string; onChange: (id: string) => void; onBrowse: () => void;
+export function StyleStrip({ title = "Choose a style", styles, value, onChange, onBrowse, keys = true }: {
+  title?: string; styles: StudioStyle[]; value: string; onChange: (id: string) => void; onBrowse: () => void; keys?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState("");
@@ -72,6 +72,7 @@ export function StyleStrip({ title = "Choose a style", styles, value, onChange, 
   }, [styles, onChange, center]);
 
   useEffect(() => {
+    if (!keys) return;
     function onKey(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest?.("input, textarea, select, [role=dialog]")) return;
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -80,7 +81,7 @@ export function StyleStrip({ title = "Choose a style", styles, value, onChange, 
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [go, index]);
+  }, [go, index, keys]);
 
   return (
     <section className="home-look" aria-label={title}>

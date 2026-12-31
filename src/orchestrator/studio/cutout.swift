@@ -49,21 +49,45 @@ writer.add(input)
 writer.startWriting()
 writer.startSession(atSourceTime: .zero)
 let context = CIContext()
-let handler = VNSequenceRequestHandler()
-let request = VNGeneratePersonSegmentationRequest()
-request.qualityLevel = args.count > 4 && args[4] == "accurate" ? .accurate : .balanced
-request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+
+/// Two looks at every frame, each on its own (following from frame to frame carries mistakes along):
+/// the person, sharp down to the curls but now and then with a hat on the wall, and the thing in front, whole but with
+/// a coarse outline. Only what both agree on is kept.
+func cut(_ image: CVPixelBuffer) -> CIImage? {
+    let person = VNGeneratePersonSegmentationRequest(), front = VNGenerateForegroundInstanceMaskRequest()
+    person.qualityLevel = .accurate
+    person.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    let look = VNImageRequestHandler(cvPixelBuffer: image)
+    try? look.perform([person])
+    try? look.perform([front])
+    guard let mask = person.results?.first?.pixelBuffer else { return nil }
+    let fine = fitted(mask)
+    guard let found = front.results?.first, let whole = try? found.generateScaledMaskForImage(forInstances: found.allInstances, from: look) else { return fine }
+    let room = fitted(whole).clampedToExtent().applyingFilter("CIMorphologyMaximum", parameters: ["inputRadius": size.width / 200]).cropped(to: fine.extent)
+    let both = fine.applyingFilter("CIDarkenBlendMode", parameters: ["inputBackgroundImage": room])
+    return amount(both) > amount(fine) * 0.6 ? both : fine // the thing in front was not the person
+}
+
+func fitted(_ mask: CVPixelBuffer) -> CIImage {
+    let picture = CIImage(cvPixelBuffer: mask)
+    return picture.transformed(by: CGAffineTransform(scaleX: size.width / picture.extent.width, y: size.height / picture.extent.height))
+}
+
+/// How much of the frame a mask covers.
+func amount(_ mask: CIImage) -> Float {
+    var pixel = [Float](repeating: 0, count: 4)
+    let mean = mask.applyingFilter("CIAreaAverage", parameters: ["inputExtent": CIVector(cgRect: mask.extent)])
+    context.render(mean, toBitmap: &pixel, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf, colorSpace: nil)
+    return pixel[0]
+}
+
 while let sample = out.copyNextSampleBuffer() {
     autoreleasepool {
-        guard let image = CMSampleBufferGetImageBuffer(sample) else { return }
-        try? handler.perform([request], on: image)
-        guard let mask = request.results?.first?.pixelBuffer, let pool = adaptor.pixelBufferPool else { return }
+        guard let image = CMSampleBufferGetImageBuffer(sample), let mask = cut(image), let pool = adaptor.pixelBufferPool else { return }
         var buffer: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
         guard let target = buffer else { return }
-        var picture = CIImage(cvPixelBuffer: mask)
-        picture = picture.transformed(by: CGAffineTransform(scaleX: size.width / picture.extent.width, y: size.height / picture.extent.height))
-        context.render(picture, to: target, bounds: CGRect(origin: .zero, size: size), colorSpace: CGColorSpaceCreateDeviceRGB())
+        context.render(mask, to: target, bounds: CGRect(origin: .zero, size: size), colorSpace: CGColorSpaceCreateDeviceRGB())
         while !input.isReadyForMoreMediaData { usleep(2000) }
         adaptor.append(target, withPresentationTime: CMSampleBufferGetPresentationTimeStamp(sample))
     }

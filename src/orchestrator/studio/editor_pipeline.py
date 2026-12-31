@@ -9,7 +9,7 @@ from typing import Any
 
 from orchestrator.llm import client as llm_mod
 from orchestrator.studio import edit as edit_mod
-from orchestrator.studio import footage, media, render, speaker
+from orchestrator.studio import filming, footage, media, render, speaker
 from orchestrator.studio import store as store_mod
 from orchestrator.studio.crew import studio_crew
 from orchestrator.studio.review import _check_report
@@ -112,8 +112,7 @@ def in_place(reel: Reel) -> bool:
     """The video is played by characters from the cast, drawn or 3D."""
     from orchestrator.studio.worlds import WORLDS
 
-    recipe = get_recipe(reel.style)
-    return bool(recipe is not None and recipe.world and "cast" in WORLDS[recipe.world])
+    return "cast" in WORLDS.get(filming.place_of(reel), {})
 
 
 def seat(reel: Reel, scenes: list | None = None) -> list:
@@ -123,7 +122,7 @@ def seat(reel: Reel, scenes: list | None = None) -> list:
 
     if not in_place(reel):
         return reel.cast
-    world = WORLDS[get_recipe(reel.style).world]
+    world = WORLDS[filming.place_of(reel)]
     picked = [m for m in reel.cast if m.art == world["art"]]
     if scenes is None:
         scenes = [ln.card for ln in reel.edit.lines if ln.card] if reel.edit else []
@@ -136,6 +135,13 @@ def seat(reel: Reel, scenes: list | None = None) -> list:
             idle = [m.full() for m in picked if m.character not in {c.character for c in chosen}]
             return (chosen + idle)[:min(world["speakers"], max(len(chosen), len(picked)))]  # someone picked who has no lines listens
     return seats(world, scenes, picked)
+
+
+def recast(reel: Reel) -> None:
+    """Write down who is in it now. Characters of the other art style are kept for when the video goes back to them."""
+    now = seat(reel)
+    drawn = {m.art for m in now}
+    reel.cast = [*now, *(m for m in reel.cast if m.art not in drawn)]
 
 
 SPOKEN = ("say", "elevenlabs")  # a voice Elio can record again
@@ -151,7 +157,13 @@ def needs_voices(reel: Reel) -> bool:
     """The characters or who says what changed since Elio read the script out."""
     if not generated(reel) or reel.voice not in SPOKEN:
         return False
-    return reel.recorded == ["changed"] or (in_place(reel) and reel.recorded != spoken_by(reel))  # "changed": new words, not said yet
+    if reel.recorded == ["changed"]:  # new words, not said yet
+        return True
+    if not in_place(reel):
+        return False
+    if reel.recorded and "*" not in reel.recorded[0]:  # noted line by line, before lines could be split without a new recording
+        return reel.recorded != [run.rsplit("*", 1)[0] for run in _voices(reel)]
+    return reel.recorded != spoken_by(reel)
 
 
 def can_rewrite(reel: Reel) -> bool:
@@ -159,10 +171,55 @@ def can_rewrite(reel: Reel) -> bool:
     return generated(reel) and reel.voice in SPOKEN and bool(reel.edit and reel.edit.source)
 
 
-def spoken_by(reel: Reel) -> list[str]:
-    """The voice of every line, in order."""
+def _voices(reel: Reel) -> list[str]:
+    """The voice of every line, and how many words it says."""
     voices = voices_for(reel)
-    return [f"{v[0]}@{v[1]}" for v in (voices.get(ln.card.speaker if ln.card else 0) or voices[0] for ln in reel.edit.lines)]
+    said = [(voices.get(ln.card.speaker if ln.card else 0) or voices[0], ln.last - ln.first + 1) for ln in reel.edit.lines]
+    return [f"{v[0]}@{v[1]}*{count}" for v, count in said]
+
+
+def spoken_by(reel: Reel) -> list[str]:
+    """Who says how many words, in order. Cutting a line in two changes nothing here."""
+    out: list[str] = []
+    for run in _voices(reel):
+        who, count = run.rsplit("*", 1)
+        if out and out[-1].rsplit("*", 1)[0] == who:
+            out[-1] = f"{who}*{int(out[-1].rsplit('*', 1)[1]) + int(count)}"
+        else:
+            out.append(run)
+    return out
+
+
+def settle(reel: Reel) -> None:
+    """Note who said what in a way that outlives the lines being split differently."""
+    if reel.recorded and "*" not in reel.recorded[0] and reel.recorded != ["changed"] and in_place(reel) and not needs_voices(reel):
+        reel.recorded = spoken_by(reel)
+
+
+def needs_film(reel: Reel) -> bool:
+    """An editing style on a character, and the footage it cuts is missing or of an earlier version."""
+    return filming.filmed(reel) and bool(reel.edit and reel.edit.words) and not filming.ready(store_mod.project_dir(reel.id), reel)
+
+
+async def film(reel_id: str) -> Reel:
+    """Film the characters again after a change to who they are, where they are or how they feel."""
+    reel = store_mod.reel_store.get(reel_id)
+    if reel is None:
+        raise KeyError(reel_id)
+    project = store_mod.project_dir(reel.id)
+    try:
+        if needs_film(reel):
+            reel = await _film(project, reel)
+        footage.write_footage_project(project, reel, source_duration=source_duration(reel))
+        return _set(reel, ReelStatus.editing, "Ready to edit", error="")
+    except Exception as exc:  # noqa: BLE001
+        log.exception("could not film the characters for %s", reel_id)
+        return _set(reel, ReelStatus.editing, "Ready to edit", error=f"The characters could not be filmed: {str(exc)[:300]}")
+
+
+async def _film(project: Path, reel: Reel, status: ReelStatus = ReelStatus.ingesting) -> Reel:
+    reel = _set(reel, status, "Filming your characters")
+    return _set(reel, status, take=await asyncio.to_thread(filming.film, project, reel), detail="Filming your characters")
 
 
 async def revoice(reel_id: str) -> Reel:
@@ -177,19 +234,22 @@ async def revoice(reel_id: str) -> Reel:
     try:
         reel = _set(reel, ReelStatus.ingesting, "Recording the new voices")
         edit = reel.edit
-        said = [" ".join(w.text for w in edit.words[ln.first:ln.last + 1]) for ln in edit.lines]
-        board = Storyboard(title="voices", scenes=[Scene(headline="line", voiceover=text, speaker=ln.card.speaker if ln.card else 0)
-                                                   for ln, text in zip(edit.lines, said)])
-        recipe = get_recipe(reel.style)
+        takes = [(t[0].first, t[-1].last, t[0].card.speaker if t[0].card else 0) for t in filming.takes(reel)]
+        board = Storyboard(title="voices", scenes=[Scene(headline="line", voiceover=" ".join(w.text for w in edit.words[a:b + 1]), speaker=who)
+                                                   for a, b, who in takes])
         voicing = {"members": seat(reel) if in_place(reel) else None, "engine": reel.voice,
-                   **({"pad": 0.25, "shortest": 0.6} if recipe is not None and recipe.world else {})}  # as in the first cut
+                   **({"pad": 0.25, "shortest": 0.6} if filming.place_of(reel) else {})}  # as in the first cut
         reel.voice, timings, total, note = await asyncio.to_thread(voice.read_aloud, board, project, reel.style, **voicing)
-        for line, timing in zip(edit.lines, timings):
-            for word, (_, start, end) in zip(edit.words[line.first:line.last + 1], timing.words):
+        for (a, b, _), timing in zip(takes, timings):
+            for word, (_, start, end) in zip(edit.words[a:b + 1], timing.words):
                 word.start, word.end = start, end
         for asset in reel.assets:
             if asset.id == edit.source:
                 asset.duration = total
+        if filming.filmed(reel):
+            reel.recorded = spoken_by(reel) if in_place(reel) else []  # said already, whatever happens to the footage
+            filming.shorten(reel)
+            reel = await _film(project, reel)
         footage.write_footage_project(project, reel, source_duration=source_duration(reel))
         tl = edit_mod.build_timeline(edit, source_duration(reel))
         return _set(reel, ReelStatus.editing, "Ready to edit", edit=edit, assets=reel.assets, voice=reel.voice, duration_sec=tl.total, recorded=spoken_by(reel) if in_place(reel) else [], error=note)
@@ -291,6 +351,8 @@ async def ingest(reel_id: str) -> Reel:
         music = next((a for a in reel.assets if a.role == "music"), None)
         recipe = get_recipe(reel.style)
         world = recipe.world if recipe is not None else ""
+        place = filming.place_of(reel)
+        director = studio_crew.get("director")
         note = ""
         if generated(reel):
             from orchestrator.studio import voice
@@ -302,11 +364,11 @@ async def ingest(reel_id: str) -> Reel:
                 board = script_board(reel.script)
             else:
                 reel = _set(reel, ReelStatus.ingesting, "Writing the script")
-                board = await write_storyboard(reel.prompt, reel.style, **({"names": [m.full().name for m in seat(reel)]} if in_place(reel) else {}))
+                board = await write_storyboard(reel.prompt, place or reel.style, **({"names": [m.full().name for m in seat(reel)]} if in_place(reel) else {}))
             reel = _set(reel, ReelStatus.ingesting, "Recording the voiceover", storyboard=board)
             cast = seat(reel, board.scenes)
             provider, timings, total, note = await asyncio.to_thread(voice.read_aloud, board, project, reel.style, members=cast, engine=voice.engine(),
-                                                                     **({"pad": 0.25, "shortest": 0.6} if world else {}))
+                                                                     **({"pad": 0.25, "shortest": 0.6} if place else {}))
             words, lines = edit_mod.lines_from_storyboard(board, timings)
             assets = [a for a in reel.assets if a.role != "source"]
             if provider != "none":
@@ -317,7 +379,7 @@ async def ingest(reel_id: str) -> Reel:
                 line.why = ""
                 if broll and k * len(broll) // len(lines) != (k - 1) * len(broll) // len(lines):
                     line.broll = broll[k * len(broll) // len(lines)].id
-            for k, line in enumerate([] if world else lines):  # the recipe decides when to cut away to B-roll
+            for k, line in enumerate([] if place else lines):  # the recipe decides when to cut away to B-roll
                 if edit_mod.layout_for(k, has_face=False, has_broll=bool(broll), shots=recipe.shots) == "broll":
                     line.layout, line.broll, line.why = "broll", broll[b % len(broll)].id, edit_mod.WHY["broll"]
                     b += 1
@@ -338,19 +400,24 @@ async def ingest(reel_id: str) -> Reel:
             words, detected, note = (await asyncio.gather(*jobs))[0]
             spellings.correct(words)
             edit_mod.mark_fillers(words)
-            director = studio_crew.get("director")
             reel = _set(reel, ReelStatus.ingesting, "Director is storyboarding each line")
-            lines = await edit_mod.direct(words, reel.mode, broll, recipe,
+            lines = await edit_mod.direct(words, "talking_head" if filming.on_camera(reel) else reel.mode, broll, recipe,
                                           director["instructions"], director["model"])
             edit = Edit(source=src.id, language=detected, words=words, lines=lines,
                         music=music.id if music else "")
         apply_recipe_defaults(edit, recipe, generated_voice=generated(reel))
         _apply_crew_defaults(edit, generated_voice=generated(reel))
         reel.edit = edit
+        if filming.filmed(reel):
+            edit.lines = await filming.direct(reel, broll, recipe, director["instructions"], director["model"]) if generated(reel) else edit.lines
+            for line in edit.lines:
+                line.card = line.card or filming._bare(edit.words, line)
         if generated(reel) and in_place(reel):
             reel.recorded = spoken_by(reel)
         elif in_place(reel):
-            reel.cast = seat(reel)
+            recast(reel)
+        if filming.filmed(reel):
+            reel = await _film(project, reel)
         footage.write_footage_project(project, reel, source_duration=source_duration(reel))
         tl = edit_mod.build_timeline(edit, source_duration(reel))
         return _set(reel, ReelStatus.editing, "Ready to edit", edit=edit, duration_sec=tl.total, error=note)
@@ -474,6 +541,8 @@ async def render_edit(reel_id: str, quality: str = "prototype") -> Reel:
             raise render.RenderError("This machine can't render yet. " + " ".join(missing))
         label = "final" if quality == "final" else "prototype"
         adopt_cutout(project, source_asset(reel))
+        if needs_film(reel):
+            reel = await _film(project, reel, ReelStatus.rendering)
         reel = _set(reel, ReelStatus.rendering, f"Rendering the {label}", quality=label)
         _, tl = footage.write_footage_project(project, reel, source_duration=source_duration(reel))
         q = config.settings.studio_final_quality if label == "final" else config.settings.studio_render_quality
@@ -482,7 +551,7 @@ async def render_edit(reel_id: str, quality: str = "prototype") -> Reel:
                     duration_sec=tl.total)
         review: dict[str, Any] = {"score": None, "notes": edit_notes(reel, tl), "checks": {}, "critique": False}
         pace, review["pace"] = pace_review(reel, output, planned_shots(reel.edit, tl),
-                                           has_speaker=reel.mode == "talking_head")
+                                           has_speaker=filming.on_camera(reel))
         review["notes"] += pace
         if studio_crew.active("reviewer"):
             render.check(project)

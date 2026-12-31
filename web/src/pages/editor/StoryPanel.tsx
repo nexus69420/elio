@@ -1,7 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Plus, Sparkles, X } from "lucide-react";
 import type { EditLine, LineHit } from "../../api";
-import { artOf } from "../../components/cast/cast";
 import { fmt, LAYOUT_COLOR, lineText } from "./shared";
 import type { LoadedEditor } from "./useEditor";
 
@@ -14,8 +13,8 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
   const { edit, meta, broll, hasFace } = ed;
   const world = ed.kind === "world";
   const recipe = ed.styles.find((s) => s.id === ed.reel.style)?.recipe;
-  const people = artOf(recipe?.section) ? (ed.reel.cast || []).map((m) => m.name) : [];
-  const acted = world && recipe?.section !== "motion"; // somebody plays it
+  const people = ed.art ? (ed.reel.cast || []).filter((m) => m.art === ed.art).map((m) => m.name) : [];
+  const acted = ed.kind === "look" ? !!ed.place : world && recipe?.section !== "motion"; // somebody plays it
   const cast = people.length || (world && ed.reel.mode === "voiceover" ? recipe?.speakers || 1 : 1);
   const set = (mut: (l: EditLine) => void, now = true) => ed.changeLine(line.id, mut, { now });
   const words = indexes(line).map((i) => ({ i, text: edit.words[i].text }));
@@ -60,7 +59,7 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
           <span>Who says it</span>
           <select disabled={ed.active} value={line.card?.speaker || 0} onChange={(e) => {
             set((x) => { if (x.card) x.card.speaker = parseInt(e.target.value, 10); });
-            if (people.length && ed.reel.mode !== "voiceover") ed.recordVoices(); // read out again in that person's voice
+            if (people.length) ed.recordVoices(); // read out again in that person's voice, and filmed again when a style cuts it
           }}>
             {Array.from({ length: cast }, (_, k) => <option key={k} value={k}>{people[k] || `Character ${k + 1}`}</option>)}
           </select>
@@ -124,6 +123,9 @@ function LineEditor({ ed, line, n, onMedia }: { ed: LoadedEditor; line: EditLine
             {MOODS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </label>
+      )}
+      {acted && !world && line.mood && (
+        <p className="muted">A new mood shows once your characters are filmed again. <button type="button" className="link-btn" disabled={ed.busy || ed.active} onClick={ed.recordVoices}>Film it now</button>, or it happens when you render.</p>
       )}
 
       <details className="ed-more">

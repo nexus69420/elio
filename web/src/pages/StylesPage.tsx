@@ -69,6 +69,7 @@ function StyleDetail({ style, onClose, onUse }: { style: StudioStyle; onClose: (
             <button type="button" className="cat-mute" onClick={() => setMuted((m) => !m)} aria-label={muted ? "Turn sound on" : "Turn sound off"}>
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
+            {style.example.footage && <span className="cat-footage">{style.example.footage}</span>}
           </>
         ) : (
           <div className="cat-poster" style={{ color: style.accent }}>{style.name}</div>
